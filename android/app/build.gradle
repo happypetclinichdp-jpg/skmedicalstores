@@ -28,7 +28,7 @@ android {
     def releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
     signingConfigs {
         release {
-            if (releaseStoreFile) {
+            if (releaseStoreFile && file(releaseStoreFile).exists()) {
                storeFile file(releaseStoreFile)
                storePassword releaseStorePassword
                keyAlias releaseKeyAlias
@@ -40,7 +40,7 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (releaseStoreFile) {
+            if (releaseStoreFile && file(releaseStoreFile).exists()) {
                signingConfig signingConfigs.release
             }
         }
