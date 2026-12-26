@@ -73,13 +73,33 @@ export function AuthOnboarding() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
+  const getAuthErrorMessage = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'auth/unauthorized-domain') {
+      return 'Google sign-in is blocked for this app URL in Firebase. Add this domain in Firebase Console > Authentication > Settings > Authorized domains, or use Full Test Mode.';
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'The sign-in window was blocked. Allow popups and try again.';
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return 'Google sign-in was cancelled.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Sign-in could not reach Google or Firebase. Check your internet connection and try again.';
+    }
+    return err instanceof Error ? err.message : 'Sign-in cancelled or failed.';
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError('');
     setSigningIn(true);
     try {
       await signInWithGoogle();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled or failed.');
+      setAuthError(getAuthErrorMessage(err));
     } finally {
       setSigningIn(false);
     }

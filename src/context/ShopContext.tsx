@@ -1,12 +1,15 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   deleteUser,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
 import {
   collection,
   doc,
@@ -284,6 +287,12 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    // Native WebViews cannot always use popup-based Firebase Auth.
+    // Restore the Firebase user after a redirect sign-in callback.
+    if (Capacitor.isNativePlatform()) {
+      void getRedirectResult(auth).catch(() => {});
+    }
+
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -1034,7 +1043,30 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+    if (Capacitor.isNativePlatform()) {
+      await signInWithRedirect(auth, googleProvider);
+      return;
+    }
+
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+
+      if (
+        code === 'auth/unauthorized-domain' ||
+        code === 'auth/popup-blocked' ||
+        code === 'auth/popup-closed-by-user'
+      ) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw error;
+    }
+
     setIsDemoMode(false);
     setDemoUrlParam(false);
   };
