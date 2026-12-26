@@ -1,0 +1,193 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --surface-canvas: #f1f5f9;
+    --surface-card: #ffffff;
+    --ink-primary: #0f172a;
+    --ink-secondary: #334155;
+    --accent-teal: #0f766e;
+    --accent-teal-soft: #f0fdfa;
+  }
+
+  html {
+    font-size: 16.5px;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: var(--font-body);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: var(--font-body);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748b;
+    opacity: 1;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--accent-teal);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes alert-ring-rose {
+  0% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(225, 29, 72, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0);
+  }
+}
+
+@keyframes alert-ring-amber {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.48);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(245, 158, 11, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes alert-ring-orange {
+  0% {
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.48);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(249, 115, 22, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0);
+  }
+}
+
+.alert-badge-pulse-rose {
+  animation: alert-ring-rose 1.9s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.alert-badge-pulse-amber {
+  animation: alert-ring-amber 2.1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.alert-badge-pulse-orange {
+  animation: alert-ring-orange 2.1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-badge-pulse-rose,
+  .alert-badge-pulse-amber,
+  .alert-badge-pulse-orange {
+    animation: none;
+  }
+}
+
+/* Print Styles for A4 Invoices, Digital Rx Letterhead, 80mm Thermal Receipts & Barcode Labels */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-invoice,
+  #printable-invoice *,
+  #printable-barcode-labels,
+  #printable-barcode-labels *,
+  #printable-prescription,
+  #printable-prescription *,
+  #printable-patient-history,
+  #printable-patient-history * {
+    visibility: visible;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  #printable-invoice,
+  #printable-barcode-labels,
+  #printable-prescription,
+  #printable-patient-history {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  #printable-prescription,
+  #printable-patient-history {
+    max-width: none !important;
+    border-radius: 0 !important;
+  }
+  #printable-prescription tr,
+  #printable-prescription .rx-print-avoid-break,
+  #printable-patient-history tr,
+  #printable-patient-history .history-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #printable-invoice.thermal-80mm {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    font-size: 11px !important;
+    padding: 3mm !important;
+  }
+  #printable-barcode-labels .barcode-label-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "SK Veterinary Clinic & Pharmacy Management System",
+  "description": "Complete multi-shop veterinary clinic and pharmacy management system with GST billing, batch-wise inventory, AI purchase invoice OCR, customer ledger, sales reports, and profit & loss accounting in English and Telugu.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,2014 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers (Zero DB reads)
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'subbu.vety@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isMaxStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptBoundedStr(data, key, maxLen) {
+      let v = data.get(key, '');
+      return v is string && v.size() <= maxLen;
+    }
+
+    function isUidList(val) {
+      return val is list && val.size() >= 1 && val.size() <= 25 && val[0] is string;
+    }
+
+    function isItemList(val) {
+      return val is list && val.size() >= 1 && val.size() <= 100 && val[0] is map;
+    }
+
+    // =========================================================================
+    // Relational Helpers (Master Gate — Never called in `allow list`)
+    // =========================================================================
+    function isNotRevoked() {
+      return isSuperAdmin()
+        || !exists(/databases/$(database)/documents/appUsers/$(request.auth.uid))
+        || get(/databases/$(database)/documents/appUsers/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function shopDoc(shopId) {
+      return get(/databases/$(database)/documents/shops/$(shopId)).data;
+    }
+
+    function isShopOwner(shopId) {
+      return isVerified() && isNotRevoked() && exists(/databases/$(database)/documents/shops/$(shopId))
+        && shopDoc(shopId).ownerId == request.auth.uid;
+    }
+
+    function isShopAdmin(shopId) {
+      return isSuperAdmin()
+        || (isVerified()
+          && isNotRevoked()
+          && exists(/databases/$(database)/documents/shops/$(shopId))
+          && (
+            shopDoc(shopId).ownerId == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid))
+              && get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.active == true
+              && get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.role == 'admin'
+            )
+          ));
+    }
+
+    function isShopMember(shopId) {
+      return isSuperAdmin()
+        || (isVerified()
+          && isNotRevoked()
+          && exists(/databases/$(database)/documents/shops/$(shopId))
+          && (
+            shopDoc(shopId).ownerId == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid))
+              && get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.active == true
+            )
+          ));
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (No existing()/diff() inside helpers)
+    // =========================================================================
+    function isValidUserShopLink(data, userId) {
+      return data.keys().hasAll(['userId', 'shopId', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'shopId', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && isValidId(data.userId)
+        && isValidId(data.shopId)
+        && isBoundedStr(data.email, 3, 160)
+        && (data.role == 'admin' || data.role == 'employee')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShop(data) {
+      return data.keys().hasAll([
+          'ownerId', 'memberUids', 'adminUids', 'shopName', 'ownerName', 'mobile',
+          'otpVerified', 'address', 'invoicePrefix', 'nextInvoiceSeq', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'memberUids', 'adminUids', 'shopName', 'ownerName', 'mobile',
+          'otpVerified', 'address', 'pinCode', 'locationLat', 'locationLng', 'locationLabel',
+          'gstin', 'upiId', 'pharmacyLicense', 'logoUrl', 'invoicePrefix', 'nextInvoiceSeq',
+          'defaultLanguage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isUidList(data.adminUids)
+        && isBoundedStr(data.shopName, 2, 120)
+        && isBoundedStr(data.ownerName, 2, 100)
+        && isBoundedStr(data.mobile, 10, 16)
+        && data.otpVerified is bool
+        && isBoundedStr(data.address, 3, 300)
+        && isOptBoundedStr(data, 'pinCode', 12)
+        && (!('locationLat' in data) || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90))
+        && (!('locationLng' in data) || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180))
+        && isOptBoundedStr(data, 'locationLabel', 300)
+        && isOptBoundedStr(data, 'gstin', 20)
+        && isOptBoundedStr(data, 'upiId', 100)
+        && isOptBoundedStr(data, 'pharmacyLicense', 80)
+        && isOptBoundedStr(data, 'logoUrl', 200000)
+        && isBoundedStr(data.invoicePrefix, 2, 16)
+        && data.nextInvoiceSeq is int && data.nextInvoiceSeq >= 1 && data.nextInvoiceSeq <= 9999999
+        && (!('defaultLanguage' in data) || data.defaultLanguage == 'en' || data.defaultLanguage == 'te')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopMember(data, shopId, memberUid) {
+      return data.keys().hasAll(['uid', 'shopId', 'ownerId', 'email', 'name', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'shopId', 'ownerId', 'email', 'name', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.uid == memberUid
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isBoundedStr(data.email, 3, 160)
+        && isBoundedStr(data.name, 1, 100)
+        && (data.role == 'admin' || data.role == 'employee')
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeePermissions(perms) {
+      return perms is map
+        && perms.keys().hasOnly([
+          'canCreateSales', 'canViewStock', 'canEditCustomers',
+          'canViewOwnSalesReports', 'canProcessReturns',
+          'canAccessVetClinic', 'canAccessGrooming', 'canAccessAiStudio'
+        ])
+        && (!('canCreateSales' in perms) || perms.canCreateSales is bool)
+        && (!('canViewStock' in perms) || perms.canViewStock is bool)
+        && (!('canEditCustomers' in perms) || perms.canEditCustomers is bool)
+        && (!('canViewOwnSalesReports' in perms) || perms.canViewOwnSalesReports is bool)
+        && (!('canProcessReturns' in perms) || perms.canProcessReturns is bool)
+        && (!('canAccessVetClinic' in perms) || perms.canAccessVetClinic is bool)
+        && (!('canAccessGrooming' in perms) || perms.canAccessGrooming is bool)
+        && (!('canAccessAiStudio' in perms) || perms.canAccessAiStudio is bool);
+    }
+
+    function isValidEmployee(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'adminUids', 'name', 'username', 'passwordHash',
+          'role', 'permissions', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'adminUids', 'name', 'username', 'email', 'mobile',
+          'passwordHash', 'role', 'staffType', 'permissions', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.adminUids)
+        && isBoundedStr(data.name, 2, 100)
+        && isBoundedStr(data.username, 3, 50)
+        && isOptBoundedStr(data, 'email', 160)
+        && isOptBoundedStr(data, 'mobile', 16)
+        && isBoundedStr(data.passwordHash, 16, 160)
+        && (data.role == 'admin' || data.role == 'employee')
+        && (!('staffType' in data)
+            || (data.role == 'admin' && data.staffType == 'admin')
+            || (data.role == 'employee' && data.staffType in ['billing', 'vet_doctor', 'groomer']))
+        && isValidEmployeePermissions(data.permissions)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data, shopId) {
+      return data.keys().hasAll(['shopId', 'ownerId', 'adminUids', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['shopId', 'ownerId', 'adminUids', 'name', 'mobile', 'gstin', 'address', 'createdAt', 'updatedAt'])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.adminUids)
+        && isBoundedStr(data.name, 2, 140)
+        && isOptBoundedStr(data, 'mobile', 20)
+        && isOptBoundedStr(data, 'gstin', 20)
+        && isOptBoundedStr(data, 'address', 260)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'name', 'category', 'medicineType',
+          'manufacturer', 'hsnCode', 'packSize', 'unit', 'mrp', 'purchaseRate',
+          'sellingPrice', 'gstPercent', 'minStockLevel', 'totalStock', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'name', 'category', 'medicineType',
+          'manufacturer', 'hsnCode', 'packSize', 'unit', 'mrp', 'purchaseRate',
+          'sellingPrice', 'gstPercent', 'barcode', 'minStockLevel', 'totalStock',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.name, 1, 160)
+        && data.category in ['cattle_buffalo', 'sheep_goat', 'poultry', 'dog_cat', 'pet_accessories', 'dairy_equipment']
+        && isBoundedStr(data.medicineType, 1, 80)
+        && isBoundedStr(data.manufacturer, 0, 120)
+        && isBoundedStr(data.hsnCode, 0, 20)
+        && isBoundedStr(data.packSize, 0, 60)
+        && isBoundedStr(data.unit, 1, 30)
+        && data.mrp is number && data.mrp >= 0 && data.mrp <= 10000000
+        && data.purchaseRate is number && data.purchaseRate >= 0 && data.purchaseRate <= 10000000
+        && data.sellingPrice is number && data.sellingPrice >= 0 && data.sellingPrice <= 10000000
+        && data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 28
+        && isOptBoundedStr(data, 'barcode', 64)
+        && data.minStockLevel is number && data.minStockLevel >= 0 && data.minStockLevel <= 1000000
+        && data.totalStock is number && data.totalStock >= 0 && data.totalStock <= 10000000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBatch(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'productId', 'productName', 'category',
+          'batchNumber', 'expiryDate', 'mrp', 'purchaseRate', 'sellingPrice',
+          'gstPercent', 'quantity', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'productId', 'productName', 'category',
+          'batchNumber', 'expiryDate', 'mrp', 'purchaseRate', 'sellingPrice',
+          'gstPercent', 'quantity', 'freeQuantity', 'hsnCode', 'manufacturer',
+          'packSize', 'supplierId', 'purchaseInvoiceId', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isValidId(data.productId)
+        && isBoundedStr(data.productName, 1, 160)
+        && isBoundedStr(data.category, 1, 60)
+        && isBoundedStr(data.batchNumber, 1, 60)
+        && isBoundedStr(data.expiryDate, 7, 20)
+        && data.mrp is number && data.mrp >= 0 && data.mrp <= 10000000
+        && data.purchaseRate is number && data.purchaseRate >= 0 && data.purchaseRate <= 10000000
+        && data.sellingPrice is number && data.sellingPrice >= 0 && data.sellingPrice <= 10000000
+        && data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 28
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000
+        && (!('freeQuantity' in data) || (data.freeQuantity is number && data.freeQuantity >= 0))
+        && isOptBoundedStr(data, 'hsnCode', 20)
+        && isOptBoundedStr(data, 'manufacturer', 120)
+        && isOptBoundedStr(data, 'packSize', 60)
+        && isOptBoundedStr(data, 'supplierId', 128)
+        && isOptBoundedStr(data, 'purchaseInvoiceId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'adminUids', 'supplierName', 'supplierInvoiceNo',
+          'invoiceDate', 'entryDate', 'paymentMode', 'items', 'grossTotal',
+          'totalDiscount', 'taxableTotal', 'totalCgst', 'totalSgst', 'grandTotal',
+          'source', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'adminUids', 'supplierId', 'supplierName', 'supplierGstin',
+          'supplierInvoiceNo', 'invoiceDate', 'entryDate', 'paymentMode', 'items',
+          'grossTotal', 'totalDiscount', 'taxableTotal', 'totalCgst', 'totalSgst',
+          'grandTotal', 'source', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.adminUids)
+        && isOptBoundedStr(data, 'supplierId', 128)
+        && isBoundedStr(data.supplierName, 1, 140)
+        && isOptBoundedStr(data, 'supplierGstin', 20)
+        && isBoundedStr(data.supplierInvoiceNo, 1, 60)
+        && isBoundedStr(data.invoiceDate, 8, 20)
+        && isBoundedStr(data.entryDate, 8, 20)
+        && data.paymentMode in ['Cash', 'UPI', 'Bank Transfer', 'Credit']
+        && isItemList(data.items)
+        && data.grossTotal is number && data.grossTotal >= 0
+        && data.totalDiscount is number && data.totalDiscount >= 0
+        && data.taxableTotal is number && data.taxableTotal >= 0
+        && data.totalCgst is number && data.totalCgst >= 0
+        && data.totalSgst is number && data.totalSgst >= 0
+        && data.grandTotal is number && data.grandTotal >= 0
+        && (data.source == 'manual' || data.source == 'ocr')
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomer(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'name', 'mobile', 'villageTown',
+          'animalCategory', 'outstandingBalance', 'totalPurchases', 'invoiceCount',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'name', 'mobile', 'email', 'villageTown',
+          'address', 'animalCategory', 'animalDetails', 'farmerId',
+          'outstandingBalance', 'totalPurchases', 'invoiceCount', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.name, 1, 120)
+        && isBoundedStr(data.mobile, 10, 16)
+        && isOptBoundedStr(data, 'email', 160)
+        && isBoundedStr(data.villageTown, 0, 120)
+        && isOptBoundedStr(data, 'address', 260)
+        && isBoundedStr(data.animalCategory, 1, 80)
+        && isOptBoundedStr(data, 'animalDetails', 240)
+        && isOptBoundedStr(data, 'farmerId', 60)
+        && data.outstandingBalance is number && data.outstandingBalance >= 0
+        && data.totalPurchases is number && data.totalPurchases >= 0
+        && data.invoiceCount is int && data.invoiceCount >= 0
+        && (data.status == 'active' || data.status == 'archived')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'invoiceNumber', 'invoiceDate',
+          'customerName', 'items', 'subtotal', 'itemDiscountsTotal',
+          'billDiscountPercent', 'billDiscountAmount', 'taxableTotal',
+          'totalCgst', 'totalSgst', 'roundOff', 'grandTotal', 'totalCogs',
+          'paymentMode', 'cashAmount', 'upiAmount', 'creditAmount',
+          'amountReceived', 'balanceDue', 'status', 'returnedAmount',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'invoiceNumber', 'invoiceDate',
+          'customerId', 'customerName', 'customerMobile', 'customerVillage',
+          'items', 'subtotal', 'itemDiscountsTotal', 'billDiscountPercent',
+          'billDiscountAmount', 'taxableTotal', 'totalCgst', 'totalSgst',
+          'roundOff', 'grandTotal', 'totalCogs', 'paymentMode', 'cashAmount',
+          'upiAmount', 'creditAmount', 'amountReceived', 'balanceDue',
+          'status', 'returnedAmount', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.invoiceNumber, 1, 40)
+        && isBoundedStr(data.invoiceDate, 8, 32)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.customerName, 1, 120)
+        && isOptBoundedStr(data, 'customerMobile', 16)
+        && isOptBoundedStr(data, 'customerVillage', 120)
+        && isItemList(data.items)
+        && data.subtotal is number && data.subtotal >= 0
+        && data.itemDiscountsTotal is number && data.itemDiscountsTotal >= 0
+        && data.billDiscountPercent is number && data.billDiscountPercent >= 0 && data.billDiscountPercent <= 100
+        && data.billDiscountAmount is number && data.billDiscountAmount >= 0
+        && data.taxableTotal is number && data.taxableTotal >= 0
+        && data.totalCgst is number && data.totalCgst >= 0
+        && data.totalSgst is number && data.totalSgst >= 0
+        && data.roundOff is number && data.roundOff >= -5 && data.roundOff <= 5
+        && data.grandTotal is number && data.grandTotal >= 0
+        && data.totalCogs is number && data.totalCogs >= 0
+        && data.paymentMode in ['Cash', 'UPI', 'Credit', 'Split']
+        && data.cashAmount is number && data.cashAmount >= 0
+        && data.upiAmount is number && data.upiAmount >= 0
+        && data.creditAmount is number && data.creditAmount >= 0
+        && data.amountReceived is number && data.amountReceived >= 0
+        && data.balanceDue is number && data.balanceDue >= 0
+        && data.status in ['completed', 'partial_return', 'returned']
+        && data.returnedAmount is number && data.returnedAmount >= 0
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSalesReturn(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'creditNoteNumber', 'originalSaleId',
+          'originalInvoiceNumber', 'customerName', 'returnDate', 'reason', 'items',
+          'taxableReturn', 'gstReturn', 'totalRefund', 'cogsReversed',
+          'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'creditNoteNumber', 'originalSaleId',
+          'originalInvoiceNumber', 'customerId', 'customerName', 'returnDate',
+          'reason', 'items', 'taxableReturn', 'gstReturn', 'totalRefund',
+          'cogsReversed', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.creditNoteNumber, 1, 40)
+        && isValidId(data.originalSaleId)
+        && isBoundedStr(data.originalInvoiceNumber, 1, 40)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.customerName, 1, 120)
+        && isBoundedStr(data.returnDate, 8, 32)
+        && isBoundedStr(data.reason, 1, 240)
+        && isItemList(data.items)
+        && data.taxableReturn is number && data.taxableReturn >= 0
+        && data.gstReturn is number && data.gstReturn >= 0
+        && data.totalRefund is number && data.totalRefund >= 0
+        && data.cogsReversed is number && data.cogsReversed >= 0
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStockLedger(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'productId', 'productName', 'batchId',
+          'batchNumber', 'type', 'qtyChange', 'balanceAfter', 'refNumber',
+          'performedBy', 'performedByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'productId', 'productName', 'batchId',
+          'batchNumber', 'type', 'qtyChange', 'balanceAfter', 'refNumber', 'notes',
+          'performedBy', 'performedByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isValidId(data.productId)
+        && isBoundedStr(data.productName, 1, 160)
+        && isValidId(data.batchId)
+        && isBoundedStr(data.batchNumber, 1, 60)
+        && data.type in ['purchase', 'sale', 'return', 'adjustment_in', 'adjustment_out']
+        && data.qtyChange is number
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && isBoundedStr(data.refNumber, 1, 60)
+        && isOptBoundedStr(data, 'notes', 240)
+        && isBoundedStr(data.performedBy, 1, 128)
+        && isBoundedStr(data.performedByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'adminUids', 'date', 'entryType', 'category',
+          'description', 'amount', 'paymentMode', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'adminUids', 'date', 'entryType', 'category',
+          'description', 'amount', 'paymentMode', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.adminUids)
+        && isBoundedStr(data.date, 8, 20)
+        && (data.entryType == 'expense' || data.entryType == 'other_income')
+        && isBoundedStr(data.category, 1, 80)
+        && isBoundedStr(data.description, 1, 240)
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.paymentMode in ['Cash', 'UPI', 'Bank Transfer']
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'adminUids', 'action', 'module', 'entityId',
+          'summary', 'performedBy', 'performedByName', 'role', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'adminUids', 'action', 'module', 'entityId',
+          'summary', 'performedBy', 'performedByName', 'role', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.adminUids)
+        && isBoundedStr(data.action, 1, 60)
+        && isBoundedStr(data.module, 1, 60)
+        && isBoundedStr(data.entityId, 1, 128)
+        && isBoundedStr(data.summary, 1, 300)
+        && isBoundedStr(data.performedBy, 1, 128)
+        && isBoundedStr(data.performedByName, 1, 100)
+        && (data.role == 'admin' || data.role == 'employee')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomerFeedback(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'customerId', 'customerName',
+          'satisfaction', 'note', 'followUpNeeded', 'loggedBy', 'loggedByName',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'customerId', 'customerName',
+          'saleId', 'invoiceNumber', 'satisfaction', 'note', 'followUpNeeded',
+          'loggedBy', 'loggedByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isValidId(data.customerId)
+        && isBoundedStr(data.customerName, 1, 120)
+        && isOptBoundedStr(data, 'saleId', 128)
+        && isOptBoundedStr(data, 'invoiceNumber', 40)
+        && data.satisfaction in ['satisfied', 'neutral', 'dissatisfied']
+        && isBoundedStr(data.note, 0, 300)
+        && data.followUpNeeded is bool
+        && isBoundedStr(data.loggedBy, 1, 128)
+        && isBoundedStr(data.loggedByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidConsultation(data, shopId) {
+      let keys = data.keys().toSet();
+      return keys.hasAll([
+          'shopId', 'ownerId', 'memberUids', 'consultationCode', 'consultationMode',
+          'channel', 'status', 'customerName', 'customerMobile', 'villageTown',
+          'animalCategory', 'animalDetails', 'doctorName', 'scheduledDate',
+          'scheduledTime', 'symptoms', 'diagnosis', 'prescription',
+          'consultationFee', 'paymentStatus', 'paymentMode', 'callDurationSeconds',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && keys.hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'consultationCode', 'consultationMode',
+          'channel', 'status', 'customerId', 'customerName', 'customerMobile',
+          'villageTown', 'farmAddress', 'animalCategory', 'animalDetails',
+          'doctorName', 'scheduledDate', 'scheduledTime', 'symptoms', 'vitals',
+          'diagnosis', 'prescription', 'chiefComplaint', 'clinicalHistory',
+          'clinicalFindings', 'tentativeDiagnosis', 'sampleCollection',
+          'confirmatoryDiagnosis', 'treatment', 'prognosis', 'preventiveMeasures',
+          'followUpDate', 'consultationFee', 'paymentStatus', 'paymentMode',
+          'roomCode', 'callDurationSeconds', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.consultationCode, 1, 32)
+        && (
+          (data.consultationMode == 'offline' && data.channel in ['in_clinic', 'farm_visit']) ||
+          (data.consultationMode == 'online' && data.channel in ['audio', 'video'])
+        )
+        && data.status in ['scheduled', 'in_progress', 'completed', 'cancelled']
+        && isMaxStr(data.get('customerId', ''), 128)
+        && isBoundedStr(data.customerName, 1, 120)
+        && isMaxStr(data.customerMobile, 16)
+        && isMaxStr(data.villageTown, 120)
+        && isMaxStr(data.get('farmAddress', ''), 260)
+        && isBoundedStr(data.animalCategory, 1, 80)
+        && isMaxStr(data.animalDetails, 240)
+        && isBoundedStr(data.doctorName, 1, 100)
+        && isBoundedStr(data.scheduledDate, 8, 20)
+        && isBoundedStr(data.scheduledTime, 4, 16)
+        && isMaxStr(data.symptoms, 600)
+        && isMaxStr(data.get('vitals', ''), 240)
+        && isMaxStr(data.diagnosis, 600)
+        && isMaxStr(data.prescription, 1000)
+        && isMaxStr(data.get('chiefComplaint', ''), 400)
+        && isMaxStr(data.get('clinicalHistory', ''), 800)
+        && isMaxStr(data.get('clinicalFindings', ''), 800)
+        && isMaxStr(data.get('tentativeDiagnosis', ''), 400)
+        && isMaxStr(data.get('sampleCollection', ''), 400)
+        && isMaxStr(data.get('confirmatoryDiagnosis', ''), 400)
+        && isMaxStr(data.get('treatment', ''), 1200)
+        && isMaxStr(data.get('prognosis', ''), 300)
+        && isMaxStr(data.get('preventiveMeasures', ''), 800)
+        && isMaxStr(data.get('followUpDate', ''), 20)
+        && data.consultationFee is number && data.consultationFee >= 0 && data.consultationFee <= 1000000
+        && data.paymentStatus in ['paid', 'pending']
+        && data.paymentMode in ['Cash', 'UPI', 'Credit']
+        && isMaxStr(data.get('roomCode', ''), 40)
+        && data.callDurationSeconds is number && data.callDurationSeconds >= 0 && data.callDurationSeconds <= 86400
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPetGrooming(data, shopId) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'shopId', 'ownerId', 'memberUids', 'bookingCode', 'customerName',
+          'customerMobile', 'petName', 'petSpecies', 'petBreed', 'coatType',
+          'petWeightKg', 'packageType', 'services', 'groomerName', 'scheduledDate',
+          'scheduledTime', 'status', 'groomingNotes', 'serviceFee', 'discountAmount',
+          'totalAmount', 'paymentStatus', 'paymentMode', 'createdBy',
+          'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && keys.hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'bookingCode', 'customerId',
+          'customerName', 'customerMobile', 'petName', 'petSpecies', 'petBreed',
+          'coatType', 'petWeightKg', 'packageType', 'services', 'groomerName',
+          'scheduledDate', 'scheduledTime', 'status', 'groomingNotes',
+          'nextGroomingDate', 'serviceFee', 'discountAmount', 'totalAmount',
+          'paymentStatus', 'paymentMode', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.bookingCode, 1, 32)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.customerName, 1, 120)
+        && isMaxStr(data.customerMobile, 16)
+        && isBoundedStr(data.petName, 1, 80)
+        && data.petSpecies in ['Dog', 'Cat', 'Rabbit', 'Bird', 'Other']
+        && isMaxStr(data.petBreed, 80)
+        && data.coatType in ['Short', 'Medium', 'Long', 'Double Coat', 'Curly']
+        && data.petWeightKg is number && data.petWeightKg >= 0 && data.petWeightKg <= 150
+        && data.packageType in ['basic_bath', 'full_grooming', 'medicated_tick_bath', 'puppy_kitten_care', 'nail_ear_hygiene', 'custom']
+        && data.services is list && data.services.size() >= 1 && data.services.size() <= 12 && data.services[0] is string
+        && isBoundedStr(data.groomerName, 1, 100)
+        && isBoundedStr(data.scheduledDate, 8, 20)
+        && isBoundedStr(data.scheduledTime, 4, 16)
+        && data.status in ['scheduled', 'checked_in', 'in_progress', 'ready_for_pickup', 'completed', 'cancelled']
+        && isMaxStr(data.groomingNotes, 600)
+        && isOptBoundedStr(data, 'nextGroomingDate', 20)
+        && data.serviceFee is number && data.serviceFee >= 0 && data.serviceFee <= 100000
+        && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000
+        && data.paymentStatus in ['paid', 'pending']
+        && data.paymentMode in ['Cash', 'UPI', 'Credit']
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnimalPatient(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'patientCode', 'animalName', 'species',
+          'breed', 'sex', 'ageText', 'weightKg', 'tagOrMicrochip', 'coatColor',
+          'ownerName', 'ownerMobile', 'villageTown', 'allergies', 'chronicConditions',
+          'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'patientCode', 'animalName', 'species',
+          'breed', 'sex', 'ageText', 'weightKg', 'tagOrMicrochip', 'coatColor',
+          'customerId', 'ownerName', 'ownerMobile', 'villageTown', 'allergies',
+          'chronicConditions', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.patientCode, 1, 32)
+        && isBoundedStr(data.animalName, 1, 100)
+        && data.species in ['Cattle', 'Buffalo', 'Goat', 'Sheep', 'Dog', 'Cat', 'Poultry Flock', 'Horse', 'Other']
+        && isBoundedStr(data.breed, 0, 80)
+        && data.sex in ['Male', 'Female', 'Neutered', 'Spayed', 'Mixed Flock']
+        && isBoundedStr(data.ageText, 0, 40)
+        && data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 5000
+        && isBoundedStr(data.tagOrMicrochip, 0, 64)
+        && isBoundedStr(data.coatColor, 0, 60)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.ownerName, 1, 120)
+        && isBoundedStr(data.ownerMobile, 0, 16)
+        && isBoundedStr(data.villageTown, 0, 120)
+        && isBoundedStr(data.allergies, 0, 300)
+        && isBoundedStr(data.chronicConditions, 0, 400)
+        && data.status in ['active', 'deceased', 'archived']
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicVaccination(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'recordCode', 'recordType',
+          'patientName', 'species', 'ownerName', 'ownerMobile', 'villageTown',
+          'vaccineName', 'batchNumber', 'doseAndRoute', 'administeredDate',
+          'nextDueDate', 'doctorName', 'fee', 'paymentStatus', 'paymentMode',
+          'notes', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'recordCode', 'recordType',
+          'patientId', 'patientName', 'species', 'customerId', 'ownerName',
+          'ownerMobile', 'villageTown', 'vaccineName', 'batchNumber', 'doseAndRoute',
+          'administeredDate', 'nextDueDate', 'doctorName', 'fee', 'paymentStatus',
+          'paymentMode', 'notes', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.recordCode, 1, 32)
+        && data.recordType in ['vaccination', 'deworming']
+        && isOptBoundedStr(data, 'patientId', 128)
+        && isBoundedStr(data.patientName, 1, 100)
+        && isBoundedStr(data.species, 1, 60)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.ownerName, 1, 120)
+        && isBoundedStr(data.ownerMobile, 0, 16)
+        && isBoundedStr(data.villageTown, 0, 120)
+        && isBoundedStr(data.vaccineName, 1, 120)
+        && isBoundedStr(data.batchNumber, 0, 60)
+        && isBoundedStr(data.doseAndRoute, 0, 120)
+        && isBoundedStr(data.administeredDate, 8, 20)
+        && isBoundedStr(data.nextDueDate, 0, 20)
+        && isBoundedStr(data.doctorName, 1, 100)
+        && data.fee is number && data.fee >= 0 && data.fee <= 1000000
+        && data.paymentStatus in ['paid', 'pending']
+        && data.paymentMode in ['Cash', 'UPI', 'Credit']
+        && isBoundedStr(data.notes, 0, 400)
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicLabReport(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'reportCode', 'patientName',
+          'species', 'ownerName', 'ownerMobile', 'testCategory', 'testName',
+          'sampleType', 'collectedDate', 'reportedDate', 'status', 'resultFlag',
+          'findings', 'referenceRange', 'vetRemarks', 'doctorName', 'fee',
+          'paymentStatus', 'paymentMode', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'reportCode', 'patientId',
+          'patientName', 'species', 'customerId', 'ownerName', 'ownerMobile',
+          'testCategory', 'testName', 'sampleType', 'collectedDate', 'reportedDate',
+          'status', 'resultFlag', 'findings', 'referenceRange', 'vetRemarks',
+          'doctorName', 'fee', 'paymentStatus', 'paymentMode', 'createdBy',
+          'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.reportCode, 1, 32)
+        && isOptBoundedStr(data, 'patientId', 128)
+        && isBoundedStr(data.patientName, 1, 100)
+        && isBoundedStr(data.species, 1, 60)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.ownerName, 1, 120)
+        && isBoundedStr(data.ownerMobile, 0, 16)
+        && isBoundedStr(data.testCategory, 1, 80)
+        && isBoundedStr(data.testName, 1, 120)
+        && isBoundedStr(data.sampleType, 0, 80)
+        && isBoundedStr(data.collectedDate, 8, 20)
+        && isBoundedStr(data.reportedDate, 0, 20)
+        && data.status in ['sample_collected', 'processing', 'reported']
+        && data.resultFlag in ['normal', 'abnormal', 'critical']
+        && isBoundedStr(data.findings, 0, 1000)
+        && isBoundedStr(data.referenceRange, 0, 200)
+        && isBoundedStr(data.vetRemarks, 0, 600)
+        && isBoundedStr(data.doctorName, 1, 100)
+        && data.fee is number && data.fee >= 0 && data.fee <= 1000000
+        && data.paymentStatus in ['paid', 'pending']
+        && data.paymentMode in ['Cash', 'UPI', 'Credit']
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicAdmission(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'caseCode', 'caseType', 'wardBed',
+          'patientName', 'species', 'ownerName', 'ownerMobile', 'procedureOrReason',
+          'anesthesiaProtocol', 'admittedDate', 'dischargeDate', 'status',
+          'progressNotes', 'dischargeSummary', 'doctorName', 'totalFee',
+          'paymentStatus', 'paymentMode', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'caseCode', 'caseType', 'wardBed',
+          'patientId', 'patientName', 'species', 'customerId', 'ownerName',
+          'ownerMobile', 'procedureOrReason', 'anesthesiaProtocol', 'admittedDate',
+          'dischargeDate', 'status', 'progressNotes', 'dischargeSummary',
+          'doctorName', 'totalFee', 'paymentStatus', 'paymentMode', 'createdBy',
+          'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.caseCode, 1, 32)
+        && data.caseType in ['ipd_ward', 'surgery', 'emergency', 'obstetrics']
+        && isBoundedStr(data.wardBed, 0, 40)
+        && isOptBoundedStr(data, 'patientId', 128)
+        && isBoundedStr(data.patientName, 1, 100)
+        && isBoundedStr(data.species, 1, 60)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isBoundedStr(data.ownerName, 1, 120)
+        && isBoundedStr(data.ownerMobile, 0, 16)
+        && isBoundedStr(data.procedureOrReason, 1, 240)
+        && isBoundedStr(data.anesthesiaProtocol, 0, 300)
+        && isBoundedStr(data.admittedDate, 8, 20)
+        && isBoundedStr(data.dischargeDate, 0, 20)
+        && data.status in ['admitted', 'in_surgery', 'recovering', 'discharged', 'referred']
+        && isBoundedStr(data.progressNotes, 0, 1000)
+        && isBoundedStr(data.dischargeSummary, 0, 1000)
+        && isBoundedStr(data.doctorName, 1, 100)
+        && data.totalFee is number && data.totalFee >= 0 && data.totalFee <= 10000000
+        && data.paymentStatus in ['paid', 'pending']
+        && data.paymentMode in ['Cash', 'UPI', 'Credit']
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnimalWeightLog(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'patientId', 'patientName',
+          'species', 'recordedDate', 'weightKg', 'notes', 'recordedBy',
+          'recordedByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'patientId', 'patientName',
+          'species', 'recordedDate', 'weightKg', 'bodyConditionScore',
+          'notes', 'recordedBy', 'recordedByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isValidId(data.patientId)
+        && isBoundedStr(data.patientName, 1, 100)
+        && isBoundedStr(data.species, 1, 60)
+        && isBoundedStr(data.recordedDate, 8, 20)
+        && data.weightKg is number && data.weightKg > 0 && data.weightKg <= 5000
+        && (!('bodyConditionScore' in data) || (data.bodyConditionScore is number && data.bodyConditionScore >= 1 && data.bodyConditionScore <= 9))
+        && isBoundedStr(data.notes, 0, 240)
+        && isBoundedStr(data.recordedBy, 1, 128)
+        && isBoundedStr(data.recordedByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'photoUrl', 'shopId', 'status',
+          'revokedReason', 'revokedBy', 'lastLoginAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoUrl', 'shopId', 'status',
+          'revokedReason', 'revokedBy', 'revokedAt', 'lastLoginAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isBoundedStr(data.email, 3, 160)
+        && isBoundedStr(data.displayName, 1, 120)
+        && isBoundedStr(data.photoUrl, 0, 500)
+        && isBoundedStr(data.shopId, 0, 128)
+        && (data.status == 'active' || data.status == 'revoked')
+        && isBoundedStr(data.revokedReason, 0, 240)
+        && isBoundedStr(data.revokedBy, 0, 160)
+        && (!('revokedAt' in data) || data.revokedAt is timestamp)
+        && data.lastLoginAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRevokedEmail(data, emailKey) {
+      return data.keys().hasAll(['emailKey', 'email', 'reason', 'revokedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['emailKey', 'email', 'reason', 'revokedBy', 'createdAt', 'updatedAt'])
+        && data.emailKey == emailKey
+        && isValidId(data.emailKey)
+        && data.emailKey.size() >= 16
+        && isBoundedStr(data.email, 3, 160)
+        && data.email != 'subbu.vety@gmail.com'
+        && isBoundedStr(data.reason, 0, 240)
+        && isBoundedStr(data.revokedBy, 1, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPinnedDriveFile(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'driveFileId', 'name', 'mimeType',
+          'url', 'category', 'notes', 'pinnedBy', 'pinnedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'driveFileId', 'name', 'mimeType',
+          'url', 'iconUrl', 'sizeBytes', 'category', 'notes', 'pinnedBy', 'pinnedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.driveFileId, 1, 200)
+        && isBoundedStr(data.name, 1, 260)
+        && isBoundedStr(data.mimeType, 1, 160)
+        && isBoundedStr(data.url, 1, 1000)
+        && isOptBoundedStr(data, 'iconUrl', 1000)
+        && (!('sizeBytes' in data) || (data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 100000000000))
+        && isBoundedStr(data.category, 1, 80)
+        && isBoundedStr(data.notes, 0, 500)
+        && isBoundedStr(data.pinnedBy, 1, 128)
+        && isBoundedStr(data.pinnedByName, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPetMedicalLink(data, shopId) {
+      return data.keys().hasAll([
+          'shopId', 'ownerId', 'memberUids', 'customerId', 'petKey', 'petName',
+          'species', 'saleId', 'invoiceNumber', 'invoiceDate', 'invoiceTotal',
+          'invoiceItemsSummary', 'linkType', 'clinicalTitle', 'clinicalNotes',
+          'doctorName', 'nextDueDate', 'linkedBy', 'linkedByName', 'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'customerId', 'patientId', 'petKey',
+          'petName', 'species', 'saleId', 'invoiceNumber', 'invoiceDate',
+          'invoiceTotal', 'invoiceItemsSummary', 'linkType', 'clinicalTitle',
+          'clinicalNotes', 'doctorName', 'nextDueDate', 'linkedBy',
+          'linkedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isValidId(data.customerId)
+        && (!('patientId' in data) || isValidId(data.patientId))
+        && isValidId(data.petKey)
+        && isBoundedStr(data.petName, 1, 100)
+        && isBoundedStr(data.species, 0, 60)
+        && isValidId(data.saleId)
+        && isBoundedStr(data.invoiceNumber, 1, 60)
+        && isBoundedStr(data.invoiceDate, 8, 40)
+        && data.invoiceTotal is number && data.invoiceTotal >= 0 && data.invoiceTotal <= 100000000
+        && isBoundedStr(data.invoiceItemsSummary, 0, 300)
+        && (data.linkType == 'consultation_note' || data.linkType == 'vaccination_record')
+        && isBoundedStr(data.clinicalTitle, 1, 120)
+        && isBoundedStr(data.clinicalNotes, 0, 600)
+        && isBoundedStr(data.doctorName, 0, 100)
+        && isBoundedStr(data.nextDueDate, 0, 20)
+        && isBoundedStr(data.linkedBy, 1, 128)
+        && isBoundedStr(data.linkedByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaccinationReminderLog(data, shopId) {
+      let keys = data.keys().toSet();
+      return keys.hasAll([
+          'shopId', 'ownerId', 'memberUids', 'vaccinationId', 'patientName',
+          'ownerName', 'vaccineName', 'dueDate', 'channel', 'recipient',
+          'status', 'provider', 'triggerMode', 'sentBy', 'sentByName', 'createdAt'
+        ])
+        && keys.hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'vaccinationId', 'customerId',
+          'patientName', 'species', 'ownerName', 'vaccineName', 'dueDate',
+          'channel', 'recipient', 'status', 'provider', 'providerMessageId',
+          'errorMessage', 'triggerMode', 'sentBy', 'sentByName', 'createdAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isValidId(data.vaccinationId)
+        && (!('customerId' in data) || isValidId(data.customerId))
+        && isBoundedStr(data.patientName, 1, 120)
+        && isOptBoundedStr(data, 'species', 60)
+        && isBoundedStr(data.ownerName, 1, 120)
+        && isBoundedStr(data.vaccineName, 1, 160)
+        && isBoundedStr(data.dueDate, 8, 20)
+        && (data.channel == 'email' || data.channel == 'sms')
+        && isBoundedStr(data.recipient, 3, 160)
+        && (data.status == 'sent' || data.status == 'failed' || data.status == 'not_configured')
+        && isBoundedStr(data.provider, 1, 60)
+        && isOptBoundedStr(data, 'providerMessageId', 200)
+        && isOptBoundedStr(data, 'errorMessage', 400)
+        && (data.triggerMode == 'auto' || data.triggerMode == 'manual')
+        && isBoundedStr(data.sentBy, 1, 128)
+        && isBoundedStr(data.sentByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVaccinationReminderSettings(data, shopId) {
+      let keys = data.keys().toSet();
+      return keys.hasAll([
+          'shopId', 'ownerId', 'memberUids', 'autoEnabled', 'enableEmail',
+          'enableSms', 'leadDays', 'includeOverdue', 'cooldownDays',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && keys.hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'autoEnabled', 'enableEmail',
+          'enableSms', 'leadDays', 'includeOverdue', 'cooldownDays',
+          'customFooter', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && data.autoEnabled is bool
+        && data.enableEmail is bool
+        && data.enableSms is bool
+        && data.leadDays is int && data.leadDays >= 1 && data.leadDays <= 60
+        && data.includeOverdue is bool
+        && data.cooldownDays is int && data.cooldownDays >= 1 && data.cooldownDays <= 30
+        && isOptBoundedStr(data, 'customFooter', 240)
+        && isBoundedStr(data.updatedBy, 1, 128)
+        && isBoundedStr(data.updatedByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVetPrescription(data, shopId) {
+      let keys = data.keys().toSet();
+      return keys.hasAll([
+          'shopId', 'ownerId', 'memberUids', 'rxCode', 'prescriptionDate', 'status',
+          'patientName', 'species', 'breed', 'sex', 'ageText', 'weightKg',
+          'tagOrMicrochip', 'ownerName', 'ownerMobile', 'villageTown', 'doctorName',
+          'doctorQualification', 'doctorRegNo', 'temperature', 'pulseResp',
+          'symptoms', 'diagnosis', 'items', 'advice', 'followUpDate', 'templateName',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && keys.hasOnly([
+          'shopId', 'ownerId', 'memberUids', 'rxCode', 'prescriptionDate', 'status',
+          'patientId', 'customerId', 'consultationId', 'patientName', 'species',
+          'breed', 'sex', 'ageText', 'weightKg', 'tagOrMicrochip', 'ownerName',
+          'ownerMobile', 'villageTown', 'doctorName', 'doctorQualification',
+          'doctorRegNo', 'temperature', 'pulseResp', 'symptoms', 'diagnosis',
+          'items', 'advice', 'followUpDate', 'templateName', 'createdBy',
+          'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.shopId == shopId
+        && isValidId(data.ownerId)
+        && isUidList(data.memberUids)
+        && isBoundedStr(data.rxCode, 1, 32)
+        && isBoundedStr(data.prescriptionDate, 8, 20)
+        && data.status in ['active', 'dispensed', 'cancelled']
+        && isOptBoundedStr(data, 'patientId', 128)
+        && isOptBoundedStr(data, 'customerId', 128)
+        && isOptBoundedStr(data, 'consultationId', 128)
+        && isBoundedStr(data.patientName, 1, 100)
+        && data.species in ['Cattle', 'Buffalo', 'Goat', 'Sheep', 'Dog', 'Cat', 'Poultry Flock', 'Horse', 'Other']
+        && isMaxStr(data.breed, 80)
+        && isMaxStr(data.sex, 40)
+        && isMaxStr(data.ageText, 40)
+        && data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 5000
+        && isMaxStr(data.tagOrMicrochip, 64)
+        && isBoundedStr(data.ownerName, 1, 120)
+        && isMaxStr(data.ownerMobile, 16)
+        && isMaxStr(data.villageTown, 120)
+        && isBoundedStr(data.doctorName, 1, 100)
+        && isMaxStr(data.doctorQualification, 120)
+        && isMaxStr(data.doctorRegNo, 60)
+        && isMaxStr(data.temperature, 40)
+        && isMaxStr(data.pulseResp, 80)
+        && isMaxStr(data.symptoms, 600)
+        && isMaxStr(data.diagnosis, 600)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 25 && data.items[0] is map
+        && isMaxStr(data.advice, 800)
+        && isMaxStr(data.followUpDate, 20)
+        && isMaxStr(data.templateName, 120)
+        && isBoundedStr(data.createdBy, 1, 128)
+        && isBoundedStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // 1. User-to-Shop Private Link (PII Isolated to Owner)
+    match /userShopLinks/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isVerified() && (resource.data.userId == request.auth.uid || isSuperAdmin());
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserShopLink(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotRevoked()
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId));
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserShopLink(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isNotRevoked()
+        && (
+          isSuperAdmin() ||
+          (incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['shopId', 'email', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(userId) && ((request.auth.uid == userId && isNotRevoked()) || isSuperAdmin());
+    }
+
+    // 1b. App Sign-In Users Registry (Real-Time Access Revocation)
+    match /appUsers/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isVerified() && (resource.data.uid == request.auth.uid || isSuperAdmin());
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidAppUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastLoginAt == request.time
+        && (
+          (
+            request.auth.uid == userId
+            && incoming().email == request.auth.token.email.lower()
+            && incoming().status == 'active'
+            && incoming().revokedReason == ''
+            && incoming().revokedBy == ''
+          ) ||
+          isSuperAdmin()
+        );
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidAppUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isSuperAdmin()
+            && existing().email != 'subbu.vety@gmail.com'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoUrl', 'shopId', 'status', 'revokedReason', 'revokedBy', 'revokedAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == userId
+            && existing().status == 'active'
+            && incoming().status == 'active'
+            && incoming().email == existing().email
+            && incoming().revokedReason == existing().revokedReason
+            && incoming().revokedBy == existing().revokedBy
+            && incoming().lastLoginAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoUrl', 'shopId', 'lastLoginAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && existing().email != 'subbu.vety@gmail.com'
+        && ((request.auth.uid == userId && existing().status == 'active') || isSuperAdmin());
+    }
+
+    // 1c. Revoked Emails Blocklist (Admin Pre-Revocation & Sign-In Block)
+    match /revokedEmails/{emailKey} {
+      allow get: if isVerified() && isValidId(emailKey)
+        && (isSuperAdmin() || resource == null || existing().email == request.auth.token.email.lower());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(emailKey)
+        && isValidRevokedEmail(incoming(), emailKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(emailKey)
+        && isValidRevokedEmail(incoming(), emailKey)
+        && incoming().emailKey == existing().emailKey
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'revokedBy', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(emailKey);
+    }
+
+    // 2. Shops Root Collection
+    match /shops/{shopId} {
+      allow get: if isVerified() && isValidId(shopId) && isNotRevoked()
+        && (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids || isSuperAdmin());
+      allow list: if isVerified()
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+      allow create: if isVerified()
+        && isValidId(shopId)
+        && isValidShop(incoming())
+        && incoming().ownerId == request.auth.uid
+        && request.auth.uid in incoming().adminUids
+        && request.auth.uid in incoming().memberUids
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotRevoked();
+      allow update: if isVerified()
+        && isValidId(shopId)
+        && isValidShop(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isShopAdmin(shopId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'adminUids', 'shopName', 'ownerName', 'mobile', 'otpVerified',
+              'address', 'pinCode', 'locationLat', 'locationLng', 'locationLabel', 'gstin',
+              'upiId', 'pharmacyLicense', 'logoUrl', 'invoicePrefix', 'nextInvoiceSeq',
+              'defaultLanguage', 'updatedAt'
+            ])
+          ) ||
+          (
+            isShopMember(shopId)
+            && incoming().nextInvoiceSeq == existing().nextInvoiceSeq + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nextInvoiceSeq', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(shopId) && (isShopOwner(shopId) || isSuperAdmin());
+
+      // 2a. Shop Members (Admin-managed RBAC)
+      match /members/{memberUid} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(memberUid)
+          && (request.auth.uid == memberUid || isShopAdmin(shopId));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(memberUid)
+          && isValidShopMember(incoming(), shopId, memberUid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/shops/$(shopId))
+          && (isShopAdmin(shopId) || (memberUid == request.auth.uid && incoming().ownerId == request.auth.uid));
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(memberUid)
+          && isValidShopMember(incoming(), shopId, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'active', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(memberUid) && (isShopAdmin(shopId) || (request.auth.uid == memberUid && isNotRevoked()));
+      }
+
+      // 2b. Employees Directory (Admin Only)
+      match /employees/{employeeId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(employeeId) && isShopAdmin(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.adminUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(employeeId)
+          && isValidEmployee(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(employeeId)
+          && isValidEmployee(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'username', 'email', 'mobile', 'passwordHash', 'role', 'staffType', 'permissions', 'active', 'adminUids', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(employeeId) && isShopAdmin(shopId);
+      }
+
+      // 2c. Suppliers (Admin Only)
+      match /suppliers/{supplierId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(supplierId) && isShopAdmin(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.adminUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(supplierId)
+          && isValidSupplier(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(supplierId)
+          && isValidSupplier(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobile', 'gstin', 'address', 'adminUids', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(supplierId) && isShopAdmin(shopId);
+      }
+
+      // 2d. Products Master
+      match /products/{productId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(productId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(productId)
+          && isValidProduct(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(productId)
+          && isValidProduct(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isShopAdmin(shopId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'medicineType', 'manufacturer', 'hsnCode', 'packSize', 'unit',
+              'mrp', 'purchaseRate', 'sellingPrice', 'gstPercent', 'barcode', 'minStockLevel',
+              'totalStock', 'active', 'memberUids', 'updatedAt'
+            ])) ||
+            (isShopMember(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['totalStock', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(productId) && isShopAdmin(shopId);
+      }
+
+      // 2e. Inventory Batches
+      match /batches/{batchId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(batchId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(batchId)
+          && isValidBatch(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(batchId)
+          && isValidBatch(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().productId == existing().productId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isShopAdmin(shopId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'productName', 'category', 'batchNumber', 'expiryDate', 'mrp', 'purchaseRate',
+              'sellingPrice', 'gstPercent', 'quantity', 'freeQuantity', 'hsnCode', 'manufacturer',
+              'packSize', 'memberUids', 'updatedAt'
+            ])) ||
+            (isShopMember(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(batchId) && isShopAdmin(shopId);
+      }
+
+      // 2f. Purchase Invoices (Admin Only)
+      match /purchases/{purchaseId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(purchaseId) && isShopAdmin(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.adminUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(purchaseId)
+          && isValidPurchase(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(purchaseId) && isShopAdmin(shopId);
+      }
+
+      // 2g. Customers Directory
+      match /customers/{customerId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(customerId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(customerId)
+          && isValidCustomer(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(customerId)
+          && isValidCustomer(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isShopAdmin(shopId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'mobile', 'email', 'villageTown', 'address', 'animalCategory', 'animalDetails',
+              'farmerId', 'outstandingBalance', 'totalPurchases', 'invoiceCount', 'status', 'memberUids', 'updatedAt'
+            ])) ||
+            (isShopMember(shopId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'mobile', 'email', 'villageTown', 'address', 'animalCategory', 'animalDetails',
+              'farmerId', 'outstandingBalance', 'totalPurchases', 'invoiceCount', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(customerId)
+          && isShopAdmin(shopId) && existing().invoiceCount == 0;
+      }
+
+      // 2h. Sales Invoices
+      match /sales/{saleId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(saleId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(saleId)
+          && isValidSale(incoming(), shopId)
+          && incoming().status == 'completed'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(saleId)
+          && isValidSale(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().invoiceNumber == existing().invoiceNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'returnedAmount', 'amountReceived', 'balanceDue',
+                'cashAmount', 'upiAmount', 'creditAmount', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && existing().status != 'returned'
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'returnedAmount', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['amountReceived', 'balanceDue', 'cashAmount', 'upiAmount', 'creditAmount', 'updatedAt'])
+              )
+            )
+          );
+        allow delete: if false;
+      }
+
+      // 2i. Sales Returns / Credit Notes (Append-only)
+      match /salesReturns/{returnId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(returnId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(returnId)
+          && isValidSalesReturn(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId
+          && exists(/databases/$(database)/documents/shops/$(shopId)/sales/$(incoming().originalSaleId));
+        allow update, delete: if false;
+      }
+
+      // 2j. Stock Ledger (Append-only)
+      match /stockLedger/{ledgerId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(ledgerId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(ledgerId)
+          && isValidStockLedger(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update, delete: if false;
+      }
+
+      // 2k. Operating Expenses & Other Income (Admin Only)
+      match /expenses/{expenseId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(expenseId) && isShopAdmin(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.adminUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(expenseId)
+          && isValidExpense(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(expenseId) && isShopAdmin(shopId);
+      }
+
+      // 2l. Immutable Audit Logs (Admin Read, Verified Member Create, Never Update/Delete)
+      match /auditLogs/{logId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(logId) && isShopAdmin(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.adminUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(logId)
+          && isValidAuditLog(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update, delete: if false;
+      }
+
+      // 2m. Customer Interaction Feedback (Member Read & Create, Immutable, Admin Delete)
+      match /customerFeedback/{feedbackId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(feedbackId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(feedbackId)
+          && isValidCustomerFeedback(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId
+          && exists(/databases/$(database)/documents/shops/$(shopId)/customers/$(incoming().customerId));
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(feedbackId) && isShopAdmin(shopId);
+      }
+
+      // 2n. Veterinary Consultations (Offline In-Clinic / Farm Visit & Online Audio / Video)
+      match /consultations/{consultationId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(consultationId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(consultationId)
+          && isValidConsultation(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(consultationId)
+          && isValidConsultation(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().consultationCode == existing().consultationCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'consultationMode', 'channel', 'status', 'customerId', 'customerName',
+                'customerMobile', 'villageTown', 'farmAddress', 'animalCategory',
+                'animalDetails', 'doctorName', 'scheduledDate', 'scheduledTime',
+                'symptoms', 'vitals', 'diagnosis', 'prescription',
+                'chiefComplaint', 'clinicalHistory', 'clinicalFindings',
+                'tentativeDiagnosis', 'sampleCollection', 'confirmatoryDiagnosis',
+                'treatment', 'prognosis', 'preventiveMeasures', 'followUpDate',
+                'consultationFee', 'paymentStatus', 'paymentMode', 'roomCode',
+                'callDurationSeconds', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && existing().status != 'cancelled'
+              && (
+                (
+                  existing().status != 'completed'
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'status', 'symptoms', 'vitals', 'diagnosis', 'prescription',
+                    'chiefComplaint', 'clinicalHistory', 'clinicalFindings',
+                    'tentativeDiagnosis', 'sampleCollection', 'confirmatoryDiagnosis',
+                    'treatment', 'prognosis', 'preventiveMeasures',
+                    'followUpDate', 'paymentStatus', 'paymentMode', 'callDurationSeconds',
+                    'updatedAt'
+                  ])
+                ) ||
+                (
+                  existing().status == 'completed'
+                  && incoming().status == 'completed'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentMode', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(consultationId) && isShopAdmin(shopId);
+      }
+
+      // 2o. Pet Grooming Salon Appointments & Packages
+      match /petGroomings/{groomingId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(groomingId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(groomingId)
+          && isValidPetGrooming(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(groomingId)
+          && isValidPetGrooming(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookingCode == existing().bookingCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'customerId', 'customerName', 'customerMobile', 'petName', 'petSpecies',
+                'petBreed', 'coatType', 'petWeightKg', 'packageType', 'services',
+                'groomerName', 'scheduledDate', 'scheduledTime', 'status',
+                'groomingNotes', 'nextGroomingDate', 'serviceFee', 'discountAmount',
+                'totalAmount', 'paymentStatus', 'paymentMode', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && existing().status != 'cancelled'
+              && (
+                (
+                  existing().status != 'completed'
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'status', 'groomerName', 'groomingNotes', 'nextGroomingDate',
+                    'paymentStatus', 'paymentMode', 'updatedAt'
+                  ])
+                ) ||
+                (
+                  existing().status == 'completed'
+                  && incoming().status == 'completed'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentMode', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(groomingId) && isShopAdmin(shopId);
+      }
+
+      // 2p. Animal Patients Registry (EMR)
+      match /animalPatients/{patientId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(patientId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(patientId)
+          && isValidAnimalPatient(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(patientId)
+          && isValidAnimalPatient(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().patientCode == existing().patientCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'animalName', 'species', 'breed', 'sex', 'ageText', 'weightKg',
+                'tagOrMicrochip', 'coatColor', 'customerId', 'ownerName',
+                'ownerMobile', 'villageTown', 'allergies', 'chronicConditions',
+                'status', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && existing().status != 'archived'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'animalName', 'species', 'breed', 'sex', 'ageText', 'weightKg',
+                'tagOrMicrochip', 'coatColor', 'customerId', 'ownerName',
+                'ownerMobile', 'villageTown', 'allergies', 'chronicConditions',
+                'status', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(patientId) && isShopAdmin(shopId);
+      }
+
+      // 2q. Clinic Vaccination & Deworming Records
+      match /clinicVaccinations/{recordId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(recordId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(recordId)
+          && isValidClinicVaccination(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(recordId)
+          && isValidClinicVaccination(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().recordCode == existing().recordCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'recordType', 'patientId', 'patientName', 'species', 'customerId',
+                'ownerName', 'ownerMobile', 'villageTown', 'vaccineName',
+                'batchNumber', 'doseAndRoute', 'administeredDate', 'nextDueDate',
+                'doctorName', 'fee', 'paymentStatus', 'paymentMode', 'notes',
+                'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'batchNumber', 'doseAndRoute', 'nextDueDate', 'paymentStatus',
+                'paymentMode', 'notes', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(recordId) && isShopAdmin(shopId);
+      }
+
+      // 2r. Clinic Diagnostics & Lab Reports
+      match /clinicLabReports/{reportId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(reportId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(reportId)
+          && isValidClinicLabReport(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(reportId)
+          && isValidClinicLabReport(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().reportCode == existing().reportCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'patientId', 'patientName', 'species', 'customerId', 'ownerName',
+                'ownerMobile', 'testCategory', 'testName', 'sampleType',
+                'collectedDate', 'reportedDate', 'status', 'resultFlag',
+                'findings', 'referenceRange', 'vetRemarks', 'doctorName', 'fee',
+                'paymentStatus', 'paymentMode', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && (
+                (
+                  existing().status != 'reported'
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'reportedDate', 'status', 'resultFlag', 'findings',
+                    'referenceRange', 'vetRemarks', 'paymentStatus',
+                    'paymentMode', 'updatedAt'
+                  ])
+                ) ||
+                (
+                  existing().status == 'reported'
+                  && incoming().status == 'reported'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentMode', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(reportId) && isShopAdmin(shopId);
+      }
+
+      // 2s. Clinic IPD Ward & Surgery Admissions
+      match /clinicAdmissions/{admissionId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(admissionId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(admissionId)
+          && isValidClinicAdmission(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(admissionId)
+          && isValidClinicAdmission(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().caseCode == existing().caseCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'caseType', 'wardBed', 'patientId', 'patientName', 'species',
+                'customerId', 'ownerName', 'ownerMobile', 'procedureOrReason',
+                'anesthesiaProtocol', 'admittedDate', 'dischargeDate', 'status',
+                'progressNotes', 'dischargeSummary', 'doctorName', 'totalFee',
+                'paymentStatus', 'paymentMode', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && (
+                (
+                  existing().status != 'discharged'
+                  && existing().status != 'referred'
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'wardBed', 'anesthesiaProtocol', 'dischargeDate', 'status',
+                    'progressNotes', 'dischargeSummary', 'paymentStatus',
+                    'paymentMode', 'updatedAt'
+                  ])
+                ) ||
+                (
+                  (existing().status == 'discharged' || existing().status == 'referred')
+                  && incoming().status == existing().status
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentMode', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(admissionId) && isShopAdmin(shopId);
+      }
+
+      // 2t. Animal Patient Weight & Growth Logs
+      match /animalWeightLogs/{logId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(logId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(logId)
+          && isValidAnimalWeightLog(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(logId) && isShopAdmin(shopId);
+      }
+
+      // 2u. Pinned Google Drive Clinic Documents
+      match /pinnedDriveFiles/{pinId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(pinId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(pinId)
+          && isValidPinnedDriveFile(incoming(), shopId)
+          && incoming().pinnedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(pinId)
+          && isValidPinnedDriveFile(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().driveFileId == existing().driveFileId
+          && incoming().pinnedBy == existing().pinnedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'mimeType', 'url', 'iconUrl', 'sizeBytes',
+                'category', 'notes', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'mimeType', 'url', 'iconUrl', 'sizeBytes',
+                'category', 'notes', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(pinId)
+          && (isShopAdmin(shopId) || (isShopMember(shopId) && existing().pinnedBy == request.auth.uid));
+      }
+
+      // 2v. Pet Medical History Links (Past Invoices -> Consultation Notes / Vaccination Records)
+      match /petMedicalLinks/{linkId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(linkId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(linkId)
+          && isValidPetMedicalLink(incoming(), shopId)
+          && incoming().linkedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId
+          && exists(/databases/$(database)/documents/shops/$(shopId)/customers/$(incoming().customerId))
+          && exists(/databases/$(database)/documents/shops/$(shopId)/sales/$(incoming().saleId));
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(linkId)
+          && isValidPetMedicalLink(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().customerId == existing().customerId
+          && incoming().saleId == existing().saleId
+          && incoming().invoiceNumber == existing().invoiceNumber
+          && incoming().invoiceDate == existing().invoiceDate
+          && incoming().invoiceTotal == existing().invoiceTotal
+          && incoming().linkedBy == existing().linkedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'patientId', 'petKey', 'petName', 'species', 'invoiceItemsSummary',
+                'linkType', 'clinicalTitle', 'clinicalNotes', 'doctorName',
+                'nextDueDate', 'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'linkType', 'clinicalTitle', 'clinicalNotes', 'doctorName',
+                'nextDueDate', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(linkId)
+          && (isShopAdmin(shopId) || (isShopMember(shopId) && existing().linkedBy == request.auth.uid));
+      }
+
+      // 2r. Vaccination Reminder Delivery Logs (Automated & Manual Email/SMS Audit Trail)
+      match /vaccinationReminderLogs/{logId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(logId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(logId)
+          && isValidVaccinationReminderLog(incoming(), shopId)
+          && incoming().sentBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(logId) && isShopAdmin(shopId);
+      }
+
+      // 2s. Vaccination Reminder Automation Settings (Shop-Level Email/SMS Preferences)
+      match /vaccinationReminderSettings/{settingId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(settingId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(settingId)
+          && isValidVaccinationReminderSettings(incoming(), shopId)
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(settingId)
+          && isValidVaccinationReminderSettings(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && isShopAdmin(shopId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'autoEnabled', 'enableEmail', 'enableSms', 'leadDays', 'includeOverdue',
+            'cooldownDays', 'customFooter', 'memberUids', 'updatedBy', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // 2t. Digital Veterinary Prescriptions (Rx)
+      match /vetPrescriptions/{prescriptionId} {
+        allow get: if isVerified() && isValidId(shopId) && isValidId(prescriptionId) && isShopMember(shopId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids || isSuperAdmin());
+        allow create: if isVerified()
+          && isValidId(shopId) && isValidId(prescriptionId)
+          && isValidVetPrescription(incoming(), shopId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isShopMember(shopId)
+          && incoming().ownerId == shopDoc(shopId).ownerId;
+        allow update: if isVerified()
+          && isValidId(shopId) && isValidId(prescriptionId)
+          && isValidVetPrescription(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && incoming().ownerId == existing().ownerId
+          && incoming().rxCode == existing().rxCode
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isShopAdmin(shopId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'prescriptionDate', 'status', 'patientId', 'customerId', 'consultationId',
+                'patientName', 'species', 'breed', 'sex', 'ageText', 'weightKg',
+                'tagOrMicrochip', 'ownerName', 'ownerMobile', 'villageTown', 'doctorName',
+                'doctorQualification', 'doctorRegNo', 'temperature', 'pulseResp',
+                'symptoms', 'diagnosis', 'items', 'advice', 'followUpDate', 'templateName',
+                'memberUids', 'updatedAt'
+              ])
+            ) ||
+            (
+              isShopMember(shopId)
+              && existing().status != 'cancelled'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'prescriptionDate', 'status', 'patientId', 'customerId', 'consultationId',
+                'patientName', 'species', 'breed', 'sex', 'ageText', 'weightKg',
+                'tagOrMicrochip', 'ownerName', 'ownerMobile', 'villageTown', 'doctorName',
+                'doctorQualification', 'doctorRegNo', 'temperature', 'pulseResp',
+                'symptoms', 'diagnosis', 'items', 'advice', 'followUpDate', 'templateName',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerified() && isValidId(shopId) && isValidId(prescriptionId) && isShopAdmin(shopId);
+      }
+    }
+  }
+}

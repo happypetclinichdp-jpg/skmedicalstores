@@ -1,0 +1,1047 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Plus,
+  Search,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useShop } from '../context/ShopContext';
+import { t } from '../i18n/translations';
+import { PRODUCT_CATEGORIES } from '../types';
+import { formatCurrency, formatDateShort, round2, todayISO } from '../utils/calculations';
+import { addExpenseOrIncome, deleteExpenseEntry } from '../services/shopService';
+import { downloadProfitLossAccountingPDF, exportToExcel } from '../utils/exportUtils';
+import {
+  defaultCustomFromISO,
+  FinancialTimeline,
+  FinancialTimelineControl,
+  getTimelinePdfLabel,
+  resolveTimelineDates,
+} from './FinancialTimelineControl';
+
+type DetailTab = 'product' | 'category' | 'employee' | 'expenses';
+
+function formatCompactINR(v: number): string {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '-' : '';
+  if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1)}L`;
+  if (abs >= 1000) return `${sign}₹${(abs / 1000).toFixed(abs % 1000 === 0 ? 0 : 1)}k`;
+  return `${sign}₹${Math.round(abs)}`;
+}
+
+interface ProfitLossProps {
+  embedded?: boolean;
+  timeline?: FinancialTimeline;
+  customFrom?: string;
+  customTo?: string;
+}
+
+export function ProfitLossView({
+  embedded = false,
+  timeline: controlledTimeline,
+  customFrom: controlledCustomFrom,
+  customTo: controlledCustomTo,
+}: ProfitLossProps = {}) {
+  const { shop, operator, lang, sales, salesReturns, batches, expenses } = useShop();
+
+  const [localTimeline, setLocalTimeline] = useState<FinancialTimeline>('30d');
+  const [localFromDate, setLocalFromDate] = useState<string>(defaultCustomFromISO);
+  const [localToDate, setLocalToDate] = useState<string>(todayISO);
+  const [detailTab, setDetailTab] = useState<DetailTab>('product');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Add Expense / Other Income form
+  const [entryType, setEntryType] = useState<'expense' | 'other_income'>('expense');
+  const [expDate, setExpDate] = useState(todayISO());
+  const [expCategory, setExpCategory] = useState('Shop Rent');
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmt, setExpAmt] = useState('');
+  const [expPayMode, setExpPayMode] = useState<'Cash' | 'UPI' | 'Bank Transfer'>('Cash');
+  const [busy, setBusy] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState('');
+
+  const isTimelineControlled = controlledTimeline !== undefined;
+  const activeTimeline = controlledTimeline ?? localTimeline;
+  const activeFromDate = controlledCustomFrom ?? localFromDate;
+  const activeToDate = controlledCustomTo ?? localToDate;
+
+  const { startISO, endISO } = useMemo(
+    () => resolveTimelineDates(activeTimeline, activeFromDate, activeToDate),
+    [activeTimeline, activeFromDate, activeToDate]
+  );
+
+  const scopedSales = useMemo(
+    () =>
+      sales.filter((s) => {
+        const d = s.invoiceDate.slice(0, 10);
+        return d >= startISO && d <= endISO;
+      }),
+    [sales, startISO, endISO]
+  );
+
+  const scopedReturns = useMemo(
+    () =>
+      salesReturns.filter((r) => {
+        const d = r.returnDate.slice(0, 10);
+        return d >= startISO && d <= endISO;
+      }),
+    [salesReturns, startISO, endISO]
+  );
+
+  const scopedExpenses = useMemo(
+    () => expenses.filter((e) => e.date >= startISO && e.date <= endISO),
+    [expenses, startISO, endISO]
+  );
+
+  // True Accounting P&L Statement
+  const statement = useMemo(() => {
+    const grossTaxableSales = round2(scopedSales.reduce((a, s) => a + s.taxableTotal, 0));
+    const taxableReturns = round2(scopedReturns.reduce((a, r) => a + r.taxableReturn, 0));
+    const netSales = round2(Math.max(0, grossTaxableSales - taxableReturns));
+
+    const salesCogs = round2(scopedSales.reduce((a, s) => a + s.totalCogs, 0));
+    const returnedCogs = round2(scopedReturns.reduce((a, r) => a + r.cogsReversed, 0));
+    const netCogs = round2(Math.max(0, salesCogs - returnedCogs));
+
+    const grossProfit = round2(netSales - netCogs);
+    const grossMarginPct = netSales > 0 ? round2((grossProfit / netSales) * 100) : 0;
+
+    const totalOperatingExpenses = round2(
+      scopedExpenses
+        .filter((e) => e.entryType === 'expense')
+        .reduce((a, e) => a + e.amount, 0)
+    );
+    const totalOtherIncome = round2(
+      scopedExpenses
+        .filter((e) => e.entryType === 'other_income')
+        .reduce((a, e) => a + e.amount, 0)
+    );
+
+    const netProfit = round2(grossProfit - totalOperatingExpenses + totalOtherIncome);
+    const netMarginPct = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
+
+    const stockValuationCost = round2(
+      batches.reduce((a, b) => a + Math.max(0, b.quantity) * b.purchaseRate, 0)
+    );
+    const stockValuationSelling = round2(
+      batches.reduce((a, b) => a + Math.max(0, b.quantity) * b.sellingPrice, 0)
+    );
+
+    return {
+      grossTaxableSales,
+      taxableReturns,
+      netSales,
+      netCogs,
+      grossProfit,
+      grossMarginPct,
+      totalOperatingExpenses,
+      totalOtherIncome,
+      netProfit,
+      netMarginPct,
+      stockValuationCost,
+      stockValuationSelling,
+    };
+  }, [scopedSales, scopedReturns, scopedExpenses, batches]);
+
+  // Product-wise, Category-wise & Employee-wise profitability
+  const profitBreakdowns = useMemo(() => {
+    const prodMap = new Map<string, { label: string; qty: number; netSales: number; cogs: number; profit: number }>();
+    const catMap = new Map<string, { label: string; qty: number; netSales: number; cogs: number; profit: number }>();
+    const empMap = new Map<string, { label: string; invoices: number; netSales: number; cogs: number; profit: number }>();
+
+    for (const s of scopedSales) {
+      const empCur = empMap.get(s.createdByName) || {
+        label: s.createdByName,
+        invoices: 0,
+        netSales: 0,
+        cogs: 0,
+        profit: 0,
+      };
+      empCur.invoices += 1;
+      empCur.netSales = round2(empCur.netSales + s.taxableTotal);
+      empCur.cogs = round2(empCur.cogs + s.totalCogs);
+      empCur.profit = round2(empCur.netSales - empCur.cogs);
+      empMap.set(s.createdByName, empCur);
+
+      for (const it of s.items) {
+        const pCur = prodMap.get(it.productName) || {
+          label: it.productName,
+          qty: 0,
+          netSales: 0,
+          cogs: 0,
+          profit: 0,
+        };
+        pCur.qty += it.qty + it.freeQty;
+        pCur.netSales = round2(pCur.netSales + it.taxableValue);
+        pCur.cogs = round2(pCur.cogs + it.cogs);
+        pCur.profit = round2(pCur.netSales - pCur.cogs);
+        prodMap.set(it.productName, pCur);
+
+        const catObj = PRODUCT_CATEGORIES.find((c) => c.id === it.category);
+        const catLabel = catObj ? catObj.en : it.category;
+        const cCur = catMap.get(catLabel) || {
+          label: catLabel,
+          qty: 0,
+          netSales: 0,
+          cogs: 0,
+          profit: 0,
+        };
+        cCur.qty += it.qty + it.freeQty;
+        cCur.netSales = round2(cCur.netSales + it.taxableValue);
+        cCur.cogs = round2(cCur.cogs + it.cogs);
+        cCur.profit = round2(cCur.netSales - cCur.cogs);
+        catMap.set(catLabel, cCur);
+      }
+    }
+
+    return {
+      products: Array.from(prodMap.values()).sort((a, b) => b.profit - a.profit),
+      categories: Array.from(catMap.values()).sort((a, b) => b.profit - a.profit),
+      employees: Array.from(empMap.values()).sort((a, b) => b.netSales - a.netSales),
+    };
+  }, [scopedSales]);
+
+  const activeProfitRows = useMemo(() => {
+    const raw =
+      detailTab === 'product'
+        ? profitBreakdowns.products
+        : detailTab === 'category'
+          ? profitBreakdowns.categories
+          : profitBreakdowns.employees;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return raw;
+    return raw.filter((r) => r.label.toLowerCase().includes(q));
+  }, [detailTab, profitBreakdowns, searchQuery]);
+
+  const profitTableTotals = useMemo(
+    () => ({
+      count: activeProfitRows.reduce(
+        (acc, r) => acc + ('qty' in r ? r.qty : r.invoices),
+        0
+      ),
+      netSales: round2(activeProfitRows.reduce((acc, r) => acc + r.netSales, 0)),
+      cogs: round2(activeProfitRows.reduce((acc, r) => acc + r.cogs, 0)),
+      profit: round2(activeProfitRows.reduce((acc, r) => acc + r.profit, 0)),
+    }),
+    [activeProfitRows]
+  );
+
+  const handleAddEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shop || !operator || !expAmt) return;
+    setBusy(true);
+    try {
+      await addExpenseOrIncome(shop, operator, {
+        date: expDate,
+        entryType,
+        category: expCategory,
+        description: expDesc || expCategory,
+        amount: Number(expAmt) || 0,
+        paymentMode: expPayMode,
+      });
+      setExpDesc('');
+      setExpAmt('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportPnLExcel = () => {
+    exportToExcel(
+      [
+        { Line: 'Net Sales (Excl. GST & Returns)', Amount: statement.netSales },
+        { Line: 'Less: Cost of Goods Sold (Batch COGS)', Amount: -statement.netCogs },
+        { Line: 'Gross Profit', Amount: statement.grossProfit },
+        { Line: 'Less: Operating Expenses', Amount: -statement.totalOperatingExpenses },
+        { Line: 'Plus: Other Income', Amount: statement.totalOtherIncome },
+        { Line: 'Net Profit / Loss', Amount: statement.netProfit },
+        { Line: 'Closing Stock Valuation (Purchase Cost)', Amount: statement.stockValuationCost },
+      ],
+      'Profit_and_Loss',
+      `SK_Vet_PnL_${startISO}_to_${endISO}`
+    );
+  };
+
+  const handleExportPnLPDF = () => {
+    downloadProfitLossAccountingPDF({
+      shop,
+      preparedBy: operator?.name || shop?.ownerName || 'Admin',
+      periodLabel: getTimelinePdfLabel(activeTimeline),
+      startISO,
+      endISO,
+      invoiceCount: scopedSales.length,
+      statement,
+      categories: profitBreakdowns.categories,
+      products: profitBreakdowns.products,
+      expenses: scopedExpenses,
+    });
+    setPdfNotice(
+      lang === 'te'
+        ? `P&L అకౌంటింగ్ PDF డౌన్‌లోడ్ అయింది (${startISO} నుండి ${endISO})`
+        : `P&L Accounting PDF downloaded (${startISO} to ${endISO})`
+    );
+    window.setTimeout(() => setPdfNotice(''), 4500);
+  };
+
+  const detailOptions: { id: DetailTab; label: string; count: number }[] = [
+    {
+      id: 'product',
+      label: lang === 'te' ? 'మందుల వారీ' : 'Products',
+      count: profitBreakdowns.products.length,
+    },
+    {
+      id: 'category',
+      label: lang === 'te' ? 'వర్గాల వారీ' : 'Categories',
+      count: profitBreakdowns.categories.length,
+    },
+    {
+      id: 'employee',
+      label: lang === 'te' ? 'సిబ్బంది వారీ' : 'Staff',
+      count: profitBreakdowns.employees.length,
+    },
+    {
+      id: 'expenses',
+      label: lang === 'te' ? 'ఖర్చులు & ఇతర ఆదాయం' : 'Expenses & Income',
+      count: scopedExpenses.length,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Header + Export Actions (+ Uniform Timeline when standalone) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h3 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
+            {embedded
+              ? lang === 'te'
+                ? 'ఆదాయ నివేదిక (P&L) & ఖర్చుల లెడ్జర్'
+                : 'Income Statement & Profitability Ledger'
+              : t(lang, 'navProfitLoss')}
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5 font-mono-num">
+            {formatDateShort(startISO)} – {formatDateShort(endISO)} · {scopedSales.length}{' '}
+            {lang === 'te' ? 'బిల్లులు' : 'invoices'} ·{' '}
+            {lang === 'te' ? 'బ్యాచ్ COGS ఆధారిత లెక్కింపు' : 'Batch-wise COGS accounting'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isTimelineControlled && (
+            <FinancialTimelineControl
+              value={activeTimeline}
+              onChange={setLocalTimeline}
+              customFrom={activeFromDate}
+              customTo={activeToDate}
+              onCustomFromChange={setLocalFromDate}
+              onCustomToChange={setLocalToDate}
+              lang={lang}
+            />
+          )}
+          <button
+            type="button"
+            onClick={handleExportPnLExcel}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span>{lang === 'te' ? 'ఎక్సెల్' : 'Export Excel'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPnLPDF}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{lang === 'te' ? 'అకౌంటింగ్ PDF' : 'Accounting PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* PDF Export Confirmation */}
+      {pdfNotice && (
+        <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-2.5 text-xs font-medium">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{pdfNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPdfNotice('')}
+            className="text-emerald-700 hover:text-emerald-900 p-0.5"
+            aria-label="Dismiss notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Income Statement Ledger + Category Profit Comparison Chart */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Accounting-Grade Income Statement Waterfall (6 cols) */}
+        <div className="xl:col-span-6 bg-white border border-slate-200/90 rounded-xl overflow-hidden flex flex-col justify-between">
+          <div>
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
+                {lang === 'te' ? 'ఆదాయ నివేదిక (P&L Statement)' : 'Income Statement'}
+              </h4>
+              <span className="text-xs text-slate-500 font-mono-num">
+                {formatDateShort(startISO)} – {formatDateShort(endISO)}
+              </span>
+            </div>
+
+            <div className="px-5 py-3 divide-y divide-slate-100 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-600">
+                  {lang === 'te' ? 'స్థూల అమ్మకాలు (GST మినహా)' : 'Gross Taxable Sales (Excl. GST)'}
+                </span>
+                <span className="font-mono-num tabular-nums font-medium text-slate-900">
+                  {formatCurrency(statement.grossTaxableSales)}
+                </span>
+              </div>
+
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 pl-3">
+                  {lang === 'te' ? 'తగ్గింపు: అమ్మకాల రిటర్న్స్' : 'Less: Sales Returns'}
+                </span>
+                <span className="font-mono-num tabular-nums text-rose-600">
+                  − {formatCurrency(statement.taxableReturns)}
+                </span>
+              </div>
+
+              <div className="py-2.5 flex items-center justify-between gap-4 font-semibold">
+                <span className="text-slate-900">
+                  {lang === 'te' ? 'నికర అమ్మకాలు' : 'Net Sales Revenue'}
+                </span>
+                <span className="font-mono-num tabular-nums text-slate-900">
+                  {formatCurrency(statement.netSales)}
+                </span>
+              </div>
+
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 pl-3">
+                  {lang === 'te' ? 'తగ్గింపు: కొనుగోలు ఖర్చు (Batch COGS)' : 'Less: Cost of Goods Sold (Batch COGS)'}
+                </span>
+                <span className="font-mono-num tabular-nums text-amber-700">
+                  − {formatCurrency(statement.netCogs)}
+                </span>
+              </div>
+
+              {/* Gross Profit Subtotal */}
+              <div className="-mx-5 px-5 py-3 bg-slate-50/90 flex items-center justify-between gap-4">
+                <div>
+                  <span className="font-semibold text-slate-900">
+                    {lang === 'te' ? 'స్థూల లాభం' : 'Gross Profit'}
+                  </span>
+                  <span className="ml-2 text-xs text-slate-500 font-mono-num">
+                    {statement.grossMarginPct}% {lang === 'te' ? 'మార్జిన్' : 'margin'}
+                  </span>
+                </div>
+                <span className="font-mono-num tabular-nums font-bold text-slate-900">
+                  {formatCurrency(statement.grossProfit)}
+                </span>
+              </div>
+
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 pl-3">
+                  {lang === 'te' ? 'తగ్గింపు: నిర్వహణ ఖర్చులు' : 'Less: Operating Expenses'}
+                </span>
+                <span className="font-mono-num tabular-nums text-rose-600">
+                  − {formatCurrency(statement.totalOperatingExpenses)}
+                </span>
+              </div>
+
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 pl-3">
+                  {lang === 'te' ? 'కూడిక: ఇతర ఆదాయం' : 'Plus: Other Income'}
+                </span>
+                <span className="font-mono-num tabular-nums text-emerald-700">
+                  + {formatCurrency(statement.totalOtherIncome)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Net Profit / Loss Summary & Stock Valuation Footer */}
+          <div>
+            <div
+              className={`px-5 py-4 border-t flex items-center justify-between gap-4 ${
+                statement.netProfit >= 0
+                  ? 'bg-emerald-50/80 border-emerald-200/80'
+                  : 'bg-rose-50/80 border-rose-200/80'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                {statement.netProfit >= 0 ? (
+                  <TrendingUp className="w-5 h-5 text-emerald-700 shrink-0" />
+                ) : (
+                  <TrendingDown className="w-5 h-5 text-rose-600 shrink-0" />
+                )}
+                <div>
+                  <div
+                    className={`text-sm font-bold ${
+                      statement.netProfit >= 0 ? 'text-emerald-950' : 'text-rose-950'
+                    }`}
+                  >
+                    {statement.netProfit >= 0
+                      ? lang === 'te'
+                        ? 'నికర లాభం'
+                        : 'Net Profit'
+                      : lang === 'te'
+                        ? 'నికర నష్టం'
+                        : 'Net Loss'}
+                  </div>
+                  <div
+                    className={`text-xs font-mono-num ${
+                      statement.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {lang === 'te' ? 'నికర మార్జిన్' : 'Net margin'} {statement.netMarginPct}%
+                  </div>
+                </div>
+              </div>
+              <div
+                className={`font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight ${
+                  statement.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                }`}
+              >
+                {formatCurrency(statement.netProfit)}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 divide-x divide-slate-200/80 border-t border-slate-200/80 bg-slate-50/60 text-xs">
+              <div className="px-5 py-3">
+                <div className="text-slate-500">
+                  {lang === 'te' ? 'స్టాక్ విలువ (కొనుగోలు)' : 'Closing Stock (Cost)'}
+                </div>
+                <div className="mt-0.5 font-mono-num tabular-nums text-sm font-bold text-slate-900">
+                  {formatCurrency(statement.stockValuationCost)}
+                </div>
+              </div>
+              <div className="px-5 py-3">
+                <div className="text-slate-500">
+                  {lang === 'te' ? 'స్టాక్ విలువ (రిటైల్)' : 'Closing Stock (Retail)'}
+                </div>
+                <div className="mt-0.5 font-mono-num tabular-nums text-sm font-bold text-emerald-700">
+                  {formatCurrency(statement.stockValuationSelling)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Category Sales vs Gross Profit Chart (6 cols) */}
+        <div className="xl:col-span-6 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col">
+          <div className="mb-4">
+            <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
+              {lang === 'te'
+                ? 'వర్గాల వారీ అమ్మకాలు vs స్థూల లాభం'
+                : 'Category Sales vs Gross Profit'}
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'te'
+                ? 'నికర అమ్మకాలు (GST మినహా) మరియు బ్యాచ్ లాభ పోలిక'
+                : 'Taxable revenue compared with gross profit by product category'}
+            </p>
+          </div>
+
+          {profitBreakdowns.categories.length === 0 ? (
+            <div className="flex-1 min-h-[280px] flex flex-col items-center justify-center text-center px-4">
+              <p className="text-sm font-semibold text-slate-700">
+                {lang === 'te' ? 'ఈ కాలంలో అమ్మకాల డేటా లేదు' : 'No sales data in this period'}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {lang === 'te'
+                  ? 'వేరే కాలాన్ని ఎంచుకోండి లేదా అమ్మకపు బిల్లులు నమోదు చేయండి.'
+                  : 'Select a different period or create invoices to compare category profitability.'}
+              </p>
+            </div>
+          ) : (
+            <div className="flex-1 min-h-[290px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={profitBreakdowns.categories}
+                  margin={{ top: 8, right: 10, left: -8, bottom: 10 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: '#334155' }}
+                    axisLine={false}
+                    tickLine={false}
+                    interval={0}
+                    angle={-10}
+                    textAnchor="end"
+                    height={42}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={formatCompactINR}
+                  />
+                  <Tooltip
+                    cursor={{ fill: '#F8FAFC' }}
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const row = payload[0]?.payload;
+                      if (!row) return null;
+                      const margin =
+                        row.netSales > 0 ? round2((row.profit / row.netSales) * 100) : 0;
+                      return (
+                        <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[195px]">
+                          <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
+                            {row.label}
+                          </div>
+                          <div className="space-y-1.5 font-mono-num tabular-nums">
+                            <div className="flex justify-between gap-4">
+                              <span className="text-slate-600">Net Sales</span>
+                              <span className="font-semibold text-slate-900">
+                                {formatCurrency(row.netSales)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span className="text-slate-600">Batch COGS</span>
+                              <span className="font-semibold text-amber-700">
+                                {formatCurrency(row.cogs)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4 pt-1 border-t border-slate-100">
+                              <span className="text-slate-600">Gross Profit</span>
+                              <span className="font-bold text-emerald-700">
+                                {formatCurrency(row.profit)} ({margin}%)
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Legend
+                    iconType="circle"
+                    iconSize={8}
+                    wrapperStyle={{ fontSize: '11px' }}
+                  />
+                  <Bar
+                    dataKey="netSales"
+                    name="Net Sales"
+                    fill="#334155"
+                    radius={[4, 4, 0, 0]}
+                    barSize={18}
+                  />
+                  <Bar
+                    dataKey="profit"
+                    name="Gross Profit"
+                    fill="#059669"
+                    radius={[4, 4, 0, 0]}
+                    barSize={18}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Profitability Breakdowns & Operating Expenses Ledger */}
+      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+        <div className="p-4 sm:px-5 border-b border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 bg-slate-100/90 border border-slate-200/70 rounded-lg p-0.5 self-start">
+            {detailOptions.map((item) => {
+              const active = detailTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setDetailTab(item.id);
+                    setSearchQuery('');
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                    active
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {item.label}{' '}
+                  <span className={`font-mono-num ml-1 ${active ? 'text-slate-200' : 'text-slate-600'}`}>
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {detailTab !== 'expenses' && (
+            <div className="relative w-full lg:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  lang === 'te'
+                    ? 'వెతకండి...'
+                    : `Filter ${detailTab === 'category' ? 'categories' : `${detailTab}s`}...`
+                }
+                className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-800 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear filter"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Product / Category / Employee Profitability Table */}
+        {detailTab !== 'expenses' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="text-left px-5 py-3">
+                    {detailTab === 'product'
+                      ? lang === 'te'
+                        ? 'మందు పేరు'
+                        : 'Product'
+                      : detailTab === 'category'
+                        ? lang === 'te'
+                          ? 'వర్గం'
+                          : 'Category'
+                        : lang === 'te'
+                          ? 'సిబ్బంది'
+                          : 'Staff Member'}
+                  </th>
+                  <th className="text-right px-3 py-3">
+                    {detailTab === 'employee'
+                      ? lang === 'te'
+                        ? 'బిల్లులు'
+                        : 'Bills'
+                      : lang === 'te'
+                        ? 'యూనిట్లు'
+                        : 'Units'}
+                  </th>
+                  <th className="text-right px-3 py-3">
+                    {lang === 'te' ? 'నికర అమ్మకాలు' : 'Net Sales'}
+                  </th>
+                  <th className="text-right px-3 py-3">
+                    {lang === 'te' ? 'ఖర్చు (COGS)' : 'COGS'}
+                  </th>
+                  <th className="text-right px-3 py-3">
+                    {lang === 'te' ? 'స్థూల లాభం' : 'Gross Profit'}
+                  </th>
+                  <th className="text-right px-5 py-3 w-36">
+                    {lang === 'te' ? 'మార్జిన్' : 'Margin'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {activeProfitRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-600">
+                      {searchQuery
+                        ? lang === 'te'
+                          ? 'సరిపోయే ఫలితాలు లేవు.'
+                          : 'No matching records found.'
+                        : lang === 'te'
+                          ? 'ఈ కాలంలో అమ్మకాల డేటా లేదు.'
+                          : 'No sales recorded in this period.'}
+                    </td>
+                  </tr>
+                ) : (
+                  activeProfitRows.map((row) => {
+                    const margin =
+                      row.netSales > 0 ? round2((row.profit / row.netSales) * 100) : 0;
+                    const countVal = 'qty' in row ? row.qty : row.invoices;
+                    return (
+                      <tr
+                        key={row.label}
+                        className="hover:bg-slate-50/80 transition-colors"
+                      >
+                        <td className="px-5 py-3 font-medium text-slate-900">{row.label}</td>
+                        <td className="px-3 py-3 text-right font-mono-num tabular-nums text-slate-600">
+                          {countVal.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono-num tabular-nums text-slate-900">
+                          {formatCurrency(row.netSales)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono-num tabular-nums text-slate-600">
+                          {formatCurrency(row.cogs)}
+                        </td>
+                        <td
+                          className={`px-3 py-3 text-right font-mono-num tabular-nums font-semibold ${
+                            row.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {formatCurrency(row.profit)}
+                        </td>
+                        <td className="px-5 py-3">
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="hidden sm:block w-14 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  margin >= 0 ? 'bg-emerald-600' : 'bg-rose-500'
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(0, Math.abs(margin)))}%` }}
+                              />
+                            </div>
+                            <span className="text-xs font-mono-num tabular-nums text-slate-700 w-12 text-right">
+                              {margin}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              {activeProfitRows.length > 0 && (
+                <tfoot className="bg-slate-50/90 border-t border-slate-200 text-xs font-semibold text-slate-900">
+                  <tr>
+                    <td className="px-5 py-3">
+                      {lang === 'te' ? 'మొత్తం' : 'Total'}{' '}
+                      <span className="font-normal text-slate-500 font-mono-num">
+                        ({activeProfitRows.length})
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono-num tabular-nums">
+                      {profitTableTotals.count.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono-num tabular-nums">
+                      {formatCurrency(profitTableTotals.netSales)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono-num tabular-nums text-slate-600">
+                      {formatCurrency(profitTableTotals.cogs)}
+                    </td>
+                    <td
+                      className={`px-3 py-3 text-right font-mono-num tabular-nums font-bold ${
+                        profitTableTotals.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {formatCurrency(profitTableTotals.profit)}
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono-num tabular-nums text-slate-700">
+                      {profitTableTotals.netSales > 0
+                        ? `${round2((profitTableTotals.profit / profitTableTotals.netSales) * 100)}%`
+                        : '—'}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        ) : (
+          /* Operating Expenses & Other Income Ledger */
+          <div className="p-4 sm:p-5 space-y-5">
+            <form
+              onSubmit={handleAddEntry}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 bg-slate-50/90 border border-slate-200/80 rounded-xl p-3.5 items-end"
+            >
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {lang === 'te' ? 'రకం' : 'Type'}
+                </label>
+                <select
+                  value={entryType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as 'expense' | 'other_income';
+                    setEntryType(nextType);
+                    setExpCategory(
+                      nextType === 'expense' ? 'Shop Rent' : 'Veterinary Consultation Fee'
+                    );
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
+                >
+                  <option value="expense">Expense</option>
+                  <option value="other_income">Other Income</option>
+                </select>
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {lang === 'te' ? 'తేదీ' : 'Date'}
+                </label>
+                <input
+                  type="date"
+                  value={expDate}
+                  onChange={(e) => setExpDate(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono-num text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {lang === 'te' ? 'వర్గం' : 'Category'}
+                </label>
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
+                >
+                  {entryType === 'expense' ? (
+                    <>
+                      <option>Shop Rent</option>
+                      <option>Staff Salaries</option>
+                      <option>Electricity & Utilities</option>
+                      <option>Transport & Delivery</option>
+                      <option>Clinic Supplies</option>
+                      <option>Maintenance & Misc</option>
+                    </>
+                  ) : (
+                    <>
+                      <option>Veterinary Consultation Fee</option>
+                      <option>Vaccination Service Fee</option>
+                      <option>Supplier Scheme / Rebate</option>
+                      <option>Other Income</option>
+                    </>
+                  )}
+                </select>
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {lang === 'te' ? 'వివరాలు' : 'Notes'}
+                </label>
+                <input
+                  value={expDesc}
+                  onChange={(e) => setExpDesc(e.target.value)}
+                  placeholder="Optional description"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
+                />
+              </div>
+
+              <div className="lg:col-span-1">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {lang === 'te' ? 'విధానం' : 'Mode'}
+                </label>
+                <select
+                  value={expPayMode}
+                  onChange={(e) =>
+                    setExpPayMode(e.target.value as 'Cash' | 'UPI' | 'Bank Transfer')
+                  }
+                  className="w-full px-2 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Bank Transfer">Bank</option>
+                </select>
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {lang === 'te' ? 'మొత్తం (₹)' : 'Amount (₹)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  required
+                  value={expAmt}
+                  onChange={(e) => setExpAmt(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
+                />
+              </div>
+
+              <div className="lg:col-span-1">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{lang === 'te' ? 'జోడించు' : 'Add'}</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="text-left px-4 py-2.5">Date</th>
+                    <th className="text-left px-3 py-2.5">Type</th>
+                    <th className="text-left px-3 py-2.5">Category</th>
+                    <th className="text-left px-3 py-2.5">Description</th>
+                    <th className="text-left px-3 py-2.5">Mode</th>
+                    <th className="text-right px-3 py-2.5">Amount</th>
+                    <th className="text-right px-4 py-2.5 w-12" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {scopedExpenses.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-600">
+                        {lang === 'te'
+                          ? 'ఈ కాలంలో ఖర్చులు లేదా ఇతర ఆదాయం నమోదు కాలేదు.'
+                          : 'No operating expenses or other income recorded in this period.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    scopedExpenses.map((e) => (
+                      <tr key={e.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-2.5 text-xs font-mono-num text-slate-600 whitespace-nowrap">
+                          {formatDateShort(e.date)}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs font-semibold">
+                          <span
+                            className={
+                              e.entryType === 'expense' ? 'text-rose-600' : 'text-emerald-700'
+                            }
+                          >
+                            {e.entryType === 'expense' ? 'Expense' : 'Income'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-slate-900">{e.category}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{e.description}</td>
+                        <td className="px-3 py-2.5 text-xs text-slate-500">{e.paymentMode}</td>
+                        <td
+                          className={`px-3 py-2.5 text-right font-mono-num tabular-nums font-semibold ${
+                            e.entryType === 'expense' ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {e.entryType === 'expense' ? '− ' : '+ '}
+                          {formatCurrency(e.amount)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => shop && operator && deleteExpenseEntry(shop, operator, e)}
+                            aria-label="Delete entry"
+                            className="p-1 text-slate-500 hover:text-rose-600 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

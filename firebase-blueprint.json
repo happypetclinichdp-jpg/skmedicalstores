@@ -1,0 +1,902 @@
+{
+  "entities": {
+    "UserShopLink": {
+      "title": "UserShopLink",
+      "description": "Maps an authenticated Firebase user to their active shop and role.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "shopId", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Registered veterinary clinic and pharmacy business profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "shopName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "mobile": { "type": "string", "minLength": 10, "maxLength": 16 },
+        "otpVerified": { "type": "boolean" },
+        "address": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "pinCode": { "type": "string", "maxLength": 12 },
+        "locationLat": { "type": "number" },
+        "locationLng": { "type": "number" },
+        "locationLabel": { "type": "string", "maxLength": 300 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "pharmacyLicense": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 200000 },
+        "invoicePrefix": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "nextInvoiceSeq": { "type": "integer" },
+        "defaultLanguage": { "type": "string", "enum": ["en", "te"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberUids", "adminUids", "shopName", "ownerName", "mobile", "otpVerified", "address", "invoicePrefix", "nextInvoiceSeq", "createdAt", "updatedAt"]
+    },
+    "ShopMember": {
+      "title": "ShopMember",
+      "description": "RBAC membership entry for Firebase-authenticated shop users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "shopId", "ownerId", "email", "name", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Individual employee credentials and granular pharmacy permissions.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUids": { "type": "array" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 50 },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 16 },
+        "passwordHash": { "type": "string", "minLength": 16, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "staffType": { "type": "string", "enum": ["admin", "billing", "vet_doctor", "groomer"] },
+        "permissions": { "type": "object" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "adminUids", "name", "username", "passwordHash", "role", "permissions", "active", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Veterinary medicine distributor or wholesale supplier.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUids": { "type": "array" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 260 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "adminUids", "name", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Veterinary medicine, accessory, or dairy equipment master record.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["cattle_buffalo", "sheep_goat", "poultry", "dog_cat", "pet_accessories", "dairy_equipment"] },
+        "medicineType": { "type": "string", "maxLength": 80 },
+        "manufacturer": { "type": "string", "maxLength": 120 },
+        "hsnCode": { "type": "string", "maxLength": 20 },
+        "packSize": { "type": "string", "maxLength": 60 },
+        "unit": { "type": "string", "maxLength": 30 },
+        "mrp": { "type": "number" },
+        "purchaseRate": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "minStockLevel": { "type": "number" },
+        "totalStock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "name", "category", "medicineType", "manufacturer", "hsnCode", "packSize", "unit", "mrp", "purchaseRate", "sellingPrice", "gstPercent", "minStockLevel", "totalStock", "active", "createdAt", "updatedAt"]
+    },
+    "InventoryBatch": {
+      "title": "InventoryBatch",
+      "description": "Batch-wise stock record with expiry date and exact purchase rate for COGS.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "expiryDate": { "type": "string", "maxLength": 20 },
+        "mrp": { "type": "number" },
+        "purchaseRate": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "quantity": { "type": "number" },
+        "freeQuantity": { "type": "number" },
+        "hsnCode": { "type": "string", "maxLength": 20 },
+        "manufacturer": { "type": "string", "maxLength": 120 },
+        "packSize": { "type": "string", "maxLength": 60 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "purchaseInvoiceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "productId", "productName", "category", "batchNumber", "expiryDate", "mrp", "purchaseRate", "sellingPrice", "gstPercent", "quantity", "createdAt", "updatedAt"]
+    },
+    "PurchaseInvoice": {
+      "title": "PurchaseInvoice",
+      "description": "Admin-only supplier purchase invoice with itemized GST and batch lines.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUids": { "type": "array" },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "supplierGstin": { "type": "string", "maxLength": 20 },
+        "supplierInvoiceNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "invoiceDate": { "type": "string", "maxLength": 20 },
+        "entryDate": { "type": "string", "maxLength": 20 },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Bank Transfer", "Credit"] },
+        "items": { "type": "array" },
+        "grossTotal": { "type": "number" },
+        "totalDiscount": { "type": "number" },
+        "taxableTotal": { "type": "number" },
+        "totalCgst": { "type": "number" },
+        "totalSgst": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "source": { "type": "string", "enum": ["manual", "ocr"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "adminUids", "supplierName", "supplierInvoiceNo", "invoiceDate", "entryDate", "paymentMode", "items", "grossTotal", "totalDiscount", "taxableTotal", "totalCgst", "totalSgst", "grandTotal", "source", "createdBy", "createdByName", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Farmer or pet owner customer directory record.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobile": { "type": "string", "minLength": 10, "maxLength": 16 },
+        "email": { "type": "string", "maxLength": 160 },
+        "villageTown": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 260 },
+        "animalCategory": { "type": "string", "maxLength": 80 },
+        "animalDetails": { "type": "string", "maxLength": 240 },
+        "farmerId": { "type": "string", "maxLength": 60 },
+        "outstandingBalance": { "type": "number" },
+        "totalPurchases": { "type": "number" },
+        "invoiceCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "name", "mobile", "villageTown", "animalCategory", "outstandingBalance", "totalPurchases", "invoiceCount", "status", "createdAt", "updatedAt"]
+    },
+    "SalesInvoice": {
+      "title": "SalesInvoice",
+      "description": "Customer sales invoice with itemized GST, bill discount, payment split, and COGS.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "invoiceDate": { "type": "string", "maxLength": 32 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerMobile": { "type": "string", "maxLength": 16 },
+        "customerVillage": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "itemDiscountsTotal": { "type": "number" },
+        "billDiscountPercent": { "type": "number" },
+        "billDiscountAmount": { "type": "number" },
+        "taxableTotal": { "type": "number" },
+        "totalCgst": { "type": "number" },
+        "totalSgst": { "type": "number" },
+        "roundOff": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "totalCogs": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Credit", "Split"] },
+        "cashAmount": { "type": "number" },
+        "upiAmount": { "type": "number" },
+        "creditAmount": { "type": "number" },
+        "amountReceived": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "partial_return", "returned"] },
+        "returnedAmount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "invoiceNumber", "invoiceDate", "customerName", "items", "subtotal", "itemDiscountsTotal", "billDiscountPercent", "billDiscountAmount", "taxableTotal", "totalCgst", "totalSgst", "roundOff", "grandTotal", "totalCogs", "paymentMode", "cashAmount", "upiAmount", "creditAmount", "amountReceived", "balanceDue", "status", "returnedAmount", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "SalesReturn": {
+      "title": "SalesReturn",
+      "description": "Credit note and sales return record linked to a sales invoice.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "creditNoteNumber": { "type": "string", "maxLength": 40 },
+        "originalSaleId": { "type": "string", "maxLength": 128 },
+        "originalInvoiceNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "returnDate": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 240 },
+        "items": { "type": "array" },
+        "taxableReturn": { "type": "number" },
+        "gstReturn": { "type": "number" },
+        "totalRefund": { "type": "number" },
+        "cogsReversed": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "creditNoteNumber", "originalSaleId", "originalInvoiceNumber", "customerName", "returnDate", "reason", "items", "taxableReturn", "gstReturn", "totalRefund", "cogsReversed", "createdBy", "createdByName", "createdAt"]
+    },
+    "StockLedgerEntry": {
+      "title": "StockLedgerEntry",
+      "description": "Append-only ledger of all inventory stock movements.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["purchase", "sale", "return", "adjustment_in", "adjustment_out"] },
+        "qtyChange": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "refNumber": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "performedBy": { "type": "string", "maxLength": 128 },
+        "performedByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "productId", "productName", "batchId", "batchNumber", "type", "qtyChange", "balanceAfter", "refNumber", "performedBy", "performedByName", "createdAt"]
+    },
+    "ExpenseEntry": {
+      "title": "ExpenseEntry",
+      "description": "Admin-only operating expense or other income entry for Net P&L.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUids": { "type": "array" },
+        "date": { "type": "string", "maxLength": 20 },
+        "entryType": { "type": "string", "enum": ["expense", "other_income"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Bank Transfer"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "adminUids", "date", "entryType", "category", "description", "amount", "paymentMode", "createdBy", "createdByName", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail of critical pharmacy and administrative actions.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUids": { "type": "array" },
+        "action": { "type": "string", "maxLength": 60 },
+        "module": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "performedBy": { "type": "string", "maxLength": 128 },
+        "performedByName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "adminUids", "action", "module", "entityId", "summary", "performedBy", "performedByName", "role", "createdAt"]
+    },
+    "CustomerFeedback": {
+      "title": "CustomerFeedback",
+      "description": "Staff-logged post-sale satisfaction indicator and short interaction note linked to a customer profile.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "saleId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "satisfaction": { "type": "string", "enum": ["satisfied", "neutral", "dissatisfied"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "followUpNeeded": { "type": "boolean" },
+        "loggedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "loggedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "customerId", "customerName", "satisfaction", "note", "followUpNeeded", "loggedBy", "loggedByName", "createdAt"]
+    },
+    "VetConsultation": {
+      "title": "VetConsultation",
+      "description": "Veterinary clinical consultation record supporting Offline (In-Clinic / Farm Visit) and Online (Audio / Video Consultant) modes.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "consultationCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "consultationMode": { "type": "string", "enum": ["offline", "online"] },
+        "channel": { "type": "string", "enum": ["in_clinic", "farm_visit", "audio", "video"] },
+        "status": { "type": "string", "enum": ["scheduled", "in_progress", "completed", "cancelled"] },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerMobile": { "type": "string", "maxLength": 16 },
+        "villageTown": { "type": "string", "maxLength": 120 },
+        "farmAddress": { "type": "string", "maxLength": 260 },
+        "animalCategory": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "animalDetails": { "type": "string", "maxLength": 240 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "scheduledDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "scheduledTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "symptoms": { "type": "string", "maxLength": 600 },
+        "vitals": { "type": "string", "maxLength": 240 },
+        "diagnosis": { "type": "string", "maxLength": 600 },
+        "prescription": { "type": "string", "maxLength": 1000 },
+        "chiefComplaint": { "type": "string", "maxLength": 400 },
+        "clinicalHistory": { "type": "string", "maxLength": 800 },
+        "clinicalFindings": { "type": "string", "maxLength": 800 },
+        "tentativeDiagnosis": { "type": "string", "maxLength": 400 },
+        "sampleCollection": { "type": "string", "maxLength": 400 },
+        "confirmatoryDiagnosis": { "type": "string", "maxLength": 400 },
+        "treatment": { "type": "string", "maxLength": 1200 },
+        "prognosis": { "type": "string", "maxLength": 300 },
+        "preventiveMeasures": { "type": "string", "maxLength": 800 },
+        "followUpDate": { "type": "string", "maxLength": 20 },
+        "consultationFee": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Credit"] },
+        "roomCode": { "type": "string", "maxLength": 40 },
+        "callDurationSeconds": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "consultationCode", "consultationMode", "channel", "status", "customerName", "customerMobile", "villageTown", "animalCategory", "animalDetails", "doctorName", "scheduledDate", "scheduledTime", "symptoms", "diagnosis", "prescription", "consultationFee", "paymentStatus", "paymentMode", "callDurationSeconds", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "PetGrooming": {
+      "title": "PetGrooming",
+      "description": "Pet grooming studio appointment, service checklist, coat notes, and payment record.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "bookingCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerMobile": { "type": "string", "maxLength": 16 },
+        "petName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "petSpecies": { "type": "string", "enum": ["Dog", "Cat", "Rabbit", "Bird", "Other"] },
+        "petBreed": { "type": "string", "maxLength": 80 },
+        "coatType": { "type": "string", "enum": ["Short", "Medium", "Long", "Double Coat", "Curly"] },
+        "petWeightKg": { "type": "number" },
+        "packageType": { "type": "string", "enum": ["basic_bath", "full_grooming", "medicated_tick_bath", "puppy_kitten_care", "nail_ear_hygiene", "custom"] },
+        "services": { "type": "array" },
+        "groomerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "scheduledDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "scheduledTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "status": { "type": "string", "enum": ["scheduled", "checked_in", "in_progress", "ready_for_pickup", "completed", "cancelled"] },
+        "groomingNotes": { "type": "string", "maxLength": 600 },
+        "nextGroomingDate": { "type": "string", "maxLength": 20 },
+        "serviceFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Credit"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "bookingCode", "customerName", "customerMobile", "petName", "petSpecies", "petBreed", "coatType", "petWeightKg", "packageType", "services", "groomerName", "scheduledDate", "scheduledTime", "status", "groomingNotes", "serviceFee", "discountAmount", "totalAmount", "paymentStatus", "paymentMode", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "AnimalPatient": {
+      "title": "AnimalPatient",
+      "description": "Individual animal or pet EMR patient profile linked to a farmer or pet owner.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "patientCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "animalName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "enum": ["Cattle", "Buffalo", "Goat", "Sheep", "Dog", "Cat", "Poultry Flock", "Horse", "Other"] },
+        "breed": { "type": "string", "maxLength": 80 },
+        "sex": { "type": "string", "enum": ["Male", "Female", "Neutered", "Spayed", "Mixed Flock"] },
+        "ageText": { "type": "string", "maxLength": 40 },
+        "weightKg": { "type": "number" },
+        "tagOrMicrochip": { "type": "string", "maxLength": 64 },
+        "coatColor": { "type": "string", "maxLength": 60 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerMobile": { "type": "string", "maxLength": 16 },
+        "villageTown": { "type": "string", "maxLength": 120 },
+        "allergies": { "type": "string", "maxLength": 300 },
+        "chronicConditions": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["active", "deceased", "archived"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "patientCode", "animalName", "species", "breed", "sex", "ageText", "weightKg", "tagOrMicrochip", "coatColor", "ownerName", "ownerMobile", "villageTown", "allergies", "chronicConditions", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ClinicVaccination": {
+      "title": "ClinicVaccination",
+      "description": "Vaccination and deworming schedule, batch, dose, and next booster due date record.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "recordCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "recordType": { "type": "string", "enum": ["vaccination", "deworming"] },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerMobile": { "type": "string", "maxLength": 16 },
+        "villageTown": { "type": "string", "maxLength": 120 },
+        "vaccineName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "batchNumber": { "type": "string", "maxLength": 60 },
+        "doseAndRoute": { "type": "string", "maxLength": 120 },
+        "administeredDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "nextDueDate": { "type": "string", "maxLength": 20 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "fee": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Credit"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "recordCode", "recordType", "patientName", "species", "ownerName", "ownerMobile", "villageTown", "vaccineName", "batchNumber", "doseAndRoute", "administeredDate", "nextDueDate", "doctorName", "fee", "paymentStatus", "paymentMode", "notes", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ClinicLabReport": {
+      "title": "ClinicLabReport",
+      "description": "Veterinary clinical pathology, microscopy, milk CMT, and imaging diagnostic report.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "reportCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerMobile": { "type": "string", "maxLength": 16 },
+        "testCategory": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "testName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sampleType": { "type": "string", "maxLength": 80 },
+        "collectedDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "reportedDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["sample_collected", "processing", "reported"] },
+        "resultFlag": { "type": "string", "enum": ["normal", "abnormal", "critical"] },
+        "findings": { "type": "string", "maxLength": 1000 },
+        "referenceRange": { "type": "string", "maxLength": 200 },
+        "vetRemarks": { "type": "string", "maxLength": 600 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "fee": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Credit"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "reportCode", "patientName", "species", "ownerName", "ownerMobile", "testCategory", "testName", "sampleType", "collectedDate", "reportedDate", "status", "resultFlag", "findings", "referenceRange", "vetRemarks", "doctorName", "fee", "paymentStatus", "paymentMode", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ClinicAdmission": {
+      "title": "ClinicAdmission",
+      "description": "Inpatient ward, surgery, emergency stabilization, and obstetrics case management record.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "caseCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "caseType": { "type": "string", "enum": ["ipd_ward", "surgery", "emergency", "obstetrics"] },
+        "wardBed": { "type": "string", "maxLength": 40 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerMobile": { "type": "string", "maxLength": 16 },
+        "procedureOrReason": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "anesthesiaProtocol": { "type": "string", "maxLength": 300 },
+        "admittedDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "dischargeDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["admitted", "in_surgery", "recovering", "discharged", "referred"] },
+        "progressNotes": { "type": "string", "maxLength": 1000 },
+        "dischargeSummary": { "type": "string", "maxLength": 1000 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "totalFee": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Credit"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "caseCode", "caseType", "wardBed", "patientName", "species", "ownerName", "ownerMobile", "procedureOrReason", "anesthesiaProtocol", "admittedDate", "dischargeDate", "status", "progressNotes", "dischargeSummary", "doctorName", "totalFee", "paymentStatus", "paymentMode", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "AnimalWeightLog": {
+      "title": "AnimalWeightLog",
+      "description": "Longitudinal body weight and body condition score (BCS) measurement logged for an animal patient to track growth trends and dosage calculations.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "patientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "recordedDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "weightKg": { "type": "number" },
+        "bodyConditionScore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "patientId", "patientName", "species", "recordedDate", "weightKg", "notes", "recordedBy", "recordedByName", "createdAt"]
+    },
+    "AppUser": {
+      "title": "AppUser",
+      "description": "Registry of Google-authenticated users who have signed into the application, enabling administrators to revoke or restore sign-in access in real time.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "revokedReason": { "type": "string", "maxLength": 240 },
+        "revokedBy": { "type": "string", "maxLength": 160 },
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "photoUrl", "shopId", "status", "revokedReason", "revokedBy", "lastLoginAt", "createdAt", "updatedAt"]
+    },
+    "RevokedEmail": {
+      "title": "RevokedEmail",
+      "description": "Email-based access revocation list keyed by SHA-256 hex digest of normalized lowercase email, allowing admins to block users before or after sign-in.",
+      "type": "object",
+      "properties": {
+        "emailKey": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "reason": { "type": "string", "maxLength": 240 },
+        "revokedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["emailKey", "email", "reason", "revokedBy", "createdAt", "updatedAt"]
+    },
+    "PinnedDriveFile": {
+      "title": "PinnedDriveFile",
+      "description": "Clinic document selected via Google Picker and pinned to the shop's Google Drive workspace for quick clinical access.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "driveFileId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "iconUrl": { "type": "string", "maxLength": 1000 },
+        "sizeBytes": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "pinnedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pinnedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "driveFileId", "name", "mimeType", "url", "category", "notes", "pinnedBy", "pinnedByName", "createdAt", "updatedAt"]
+    },
+    "PetMedicalLink": {
+      "title": "PetMedicalLink",
+      "description": "Links a past customer sales invoice to a specific pet's clinical timeline as either a Consultation Note or a Vaccination Record.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "petKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "petName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "maxLength": 60 },
+        "saleId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "invoiceDate": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "invoiceTotal": { "type": "number" },
+        "invoiceItemsSummary": { "type": "string", "maxLength": 300 },
+        "linkType": { "type": "string", "enum": ["consultation_note", "vaccination_record"] },
+        "clinicalTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clinicalNotes": { "type": "string", "maxLength": 600 },
+        "doctorName": { "type": "string", "maxLength": 100 },
+        "nextDueDate": { "type": "string", "maxLength": 20 },
+        "linkedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "linkedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "customerId", "petKey", "petName", "species", "saleId", "invoiceNumber", "invoiceDate", "invoiceTotal", "invoiceItemsSummary", "linkType", "clinicalTitle", "clinicalNotes", "doctorName", "nextDueDate", "linkedBy", "linkedByName", "createdAt", "updatedAt"]
+    },
+    "VaccinationReminderLog": {
+      "title": "VaccinationReminderLog",
+      "description": "Immutable delivery audit log for automated or manual pet vaccination email/SMS reminders.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "vaccinationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "species": { "type": "string", "maxLength": 60 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "vaccineName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dueDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "channel": { "type": "string", "enum": ["email", "sms"] },
+        "recipient": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["sent", "failed", "not_configured"] },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "providerMessageId": { "type": "string", "maxLength": 200 },
+        "errorMessage": { "type": "string", "maxLength": 400 },
+        "triggerMode": { "type": "string", "enum": ["auto", "manual"] },
+        "sentBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sentByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "vaccinationId", "patientName", "ownerName", "vaccineName", "dueDate", "channel", "recipient", "status", "provider", "triggerMode", "sentBy", "sentByName", "createdAt"]
+    },
+    "VaccinationReminderSettings": {
+      "title": "VaccinationReminderSettings",
+      "description": "Shop-level automation rules for pet vaccination Email and SMS reminder dispatch.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "autoEnabled": { "type": "boolean" },
+        "enableEmail": { "type": "boolean" },
+        "enableSms": { "type": "boolean" },
+        "leadDays": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "includeOverdue": { "type": "boolean" },
+        "cooldownDays": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "customFooter": { "type": "string", "maxLength": 240 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "autoEnabled", "enableEmail", "enableSms", "leadDays", "includeOverdue", "cooldownDays", "updatedBy", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "VetPrescription": {
+      "title": "VetPrescription",
+      "description": "Digital veterinary prescription (Rx) with animal dosage lines, clinical vitals, diagnosis, withdrawal warnings, and letterhead print metadata.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "rxCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "prescriptionDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "dispensed", "cancelled"] },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "species": { "type": "string", "enum": ["Cattle", "Buffalo", "Goat", "Sheep", "Dog", "Cat", "Poultry Flock", "Horse", "Other"] },
+        "breed": { "type": "string", "maxLength": 80 },
+        "sex": { "type": "string", "maxLength": 40 },
+        "ageText": { "type": "string", "maxLength": 40 },
+        "weightKg": { "type": "number" },
+        "tagOrMicrochip": { "type": "string", "maxLength": 64 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerMobile": { "type": "string", "maxLength": 16 },
+        "villageTown": { "type": "string", "maxLength": 120 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "doctorQualification": { "type": "string", "maxLength": 120 },
+        "doctorRegNo": { "type": "string", "maxLength": 60 },
+        "temperature": { "type": "string", "maxLength": 40 },
+        "pulseResp": { "type": "string", "maxLength": 80 },
+        "symptoms": { "type": "string", "maxLength": 600 },
+        "diagnosis": { "type": "string", "maxLength": 600 },
+        "items": { "type": "array" },
+        "advice": { "type": "string", "maxLength": 800 },
+        "followUpDate": { "type": "string", "maxLength": 20 },
+        "templateName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "memberUids", "rxCode", "prescriptionDate", "status", "patientName", "species", "breed", "sex", "ageText", "weightKg", "tagOrMicrochip", "ownerName", "ownerMobile", "villageTown", "doctorName", "doctorQualification", "doctorRegNo", "temperature", "pulseResp", "symptoms", "diagnosis", "items", "advice", "followUpDate", "templateName", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/userShopLinks/{userId}": {
+      "schema": { "$ref": "#/entities/UserShopLink" },
+      "description": "Private user-to-shop link owned exclusively by userId."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Isolated veterinary shop profile document."
+    },
+    "/shops/{shopId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/ShopMember" },
+      "description": "Authorized Firebase member roles per shop."
+    },
+    "/shops/{shopId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Admin-managed employee credentials and permission profiles."
+    },
+    "/shops/{shopId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Admin-only wholesale supplier records."
+    },
+    "/shops/{shopId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Veterinary product master records."
+    },
+    "/shops/{shopId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/InventoryBatch" },
+      "description": "Batch-wise stock quantities, expiry dates, and purchase rates."
+    },
+    "/shops/{shopId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseInvoice" },
+      "description": "Admin-only purchase invoices (manual & OCR)."
+    },
+    "/shops/{shopId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer & livestock owner records."
+    },
+    "/shops/{shopId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SalesInvoice" },
+      "description": "Sales invoices generated by Admin or Employees."
+    },
+    "/shops/{shopId}/salesReturns/{returnId}": {
+      "schema": { "$ref": "#/entities/SalesReturn" },
+      "description": "Credit notes and sales returns."
+    },
+    "/shops/{shopId}/stockLedger/{ledgerId}": {
+      "schema": { "$ref": "#/entities/StockLedgerEntry" },
+      "description": "Append-only stock movement ledger."
+    },
+    "/shops/{shopId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseEntry" },
+      "description": "Admin-only operating expenses and other income."
+    },
+    "/shops/{shopId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and transaction audit log."
+    },
+    "/shops/{shopId}/customerFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/CustomerFeedback" },
+      "description": "Post-sale staff notes and customer satisfaction indicators linked to customer profiles."
+    },
+    "/shops/{shopId}/consultations/{consultationId}": {
+      "schema": { "$ref": "#/entities/VetConsultation" },
+      "description": "Offline (In-Clinic & Farm Visit) and Online (Audio & Video Consultant) veterinary consultation records."
+    },
+    "/shops/{shopId}/petGroomings/{groomingId}": {
+      "schema": { "$ref": "#/entities/PetGrooming" },
+      "description": "Pet grooming appointments, service checklists, grooming progress status, and payment records."
+    },
+    "/shops/{shopId}/animalPatients/{patientId}": {
+      "schema": { "$ref": "#/entities/AnimalPatient" },
+      "description": "Individual animal/pet EMR profiles linked to clinic customers."
+    },
+    "/shops/{shopId}/clinicVaccinations/{recordId}": {
+      "schema": { "$ref": "#/entities/ClinicVaccination" },
+      "description": "Vaccination and deworming schedules and due reminders."
+    },
+    "/shops/{shopId}/clinicLabReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ClinicLabReport" },
+      "description": "Clinical pathology, diagnostic lab orders, and imaging reports."
+    },
+    "/shops/{shopId}/clinicAdmissions/{admissionId}": {
+      "schema": { "$ref": "#/entities/ClinicAdmission" },
+      "description": "IPD ward admissions, surgeries, emergency stabilizations, and discharge summaries."
+    },
+    "/shops/{shopId}/animalWeightLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AnimalWeightLog" },
+      "description": "Chronological animal weight and body condition score (BCS) logs for D3.js growth trend monitoring."
+    },
+    "/appUsers/{userId}": {
+      "schema": { "$ref": "#/entities/AppUser" },
+      "description": "Signed-in Google user directory with real-time access revocation status."
+    },
+    "/revokedEmails/{emailKey}": {
+      "schema": { "$ref": "#/entities/RevokedEmail" },
+      "description": "Administrator-managed email blocklist keyed by SHA-256 hex hash of normalized email."
+    },
+    "/shops/{shopId}/pinnedDriveFiles/{pinId}": {
+      "schema": { "$ref": "#/entities/PinnedDriveFile" },
+      "description": "Pinned Google Drive clinic documents selected via Google Picker."
+    },
+    "/shops/{shopId}/petMedicalLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/PetMedicalLink" },
+      "description": "Past sales invoices linked to a pet's Medical History timeline as Consultation Notes or Vaccination Records."
+    },
+    "/shops/{shopId}/vaccinationReminderLogs/{logId}": {
+      "schema": { "$ref": "#/entities/VaccinationReminderLog" },
+      "description": "Delivery and deduplication history for automated and manual Email/SMS vaccination reminders."
+    },
+    "/shops/{shopId}/vaccinationReminderSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/VaccinationReminderSettings" },
+      "description": "Shop-level automation rules for upcoming vaccination Email and SMS reminders."
+    },
+    "/shops/{shopId}/vetPrescriptions/{prescriptionId}": {
+      "schema": { "$ref": "#/entities/VetPrescription" },
+      "description": "Digital veterinary prescriptions generated with dosage templates and clinic letterhead formatting."
+    }
+  }
+}
