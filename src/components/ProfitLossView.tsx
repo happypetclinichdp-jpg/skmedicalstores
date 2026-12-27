@@ -15,6 +15,7 @@ import {
   BarChart,
   CartesianGrid,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -46,6 +47,7 @@ function formatCompactINR(v: number): string {
 
 interface ProfitLossProps {
   embedded?: boolean;
+  section?: 'all' | 'statement' | 'category_chart';
   timeline?: FinancialTimeline;
   customFrom?: string;
   customTo?: string;
@@ -53,10 +55,13 @@ interface ProfitLossProps {
 
 export function ProfitLossView({
   embedded = false,
+  section = 'all',
   timeline: controlledTimeline,
   customFrom: controlledCustomFrom,
   customTo: controlledCustomTo,
 }: ProfitLossProps = {}) {
+  const showStatement = section === 'all' || section === 'statement';
+  const showCategoryChart = section === 'all' || section === 'category_chart';
   const { shop, operator, lang, sales, salesReturns, batches, expenses } = useShop();
 
   const [localTimeline, setLocalTimeline] = useState<FinancialTimeline>('30d');
@@ -211,7 +216,12 @@ export function ProfitLossView({
 
     return {
       products: Array.from(prodMap.values()).sort((a, b) => b.profit - a.profit),
-      categories: Array.from(catMap.values()).sort((a, b) => b.profit - a.profit),
+      categories: Array.from(catMap.values())
+        .map((c) => ({
+          ...c,
+          marginPct: c.netSales > 0 ? round2((c.profit / c.netSales) * 100) : 0,
+        }))
+        .sort((a, b) => b.netSales - a.netSales),
       employees: Array.from(empMap.values()).sort((a, b) => b.netSales - a.netSales),
     };
   }, [scopedSales]);
@@ -324,6 +334,7 @@ export function ProfitLossView({
   return (
     <div className="space-y-5">
       {/* Header + Export Actions (+ Uniform Timeline when standalone) */}
+      {showStatement && (
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h3 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
@@ -370,9 +381,10 @@ export function ProfitLossView({
           </button>
         </div>
       </div>
+      )}
 
       {/* PDF Export Confirmation */}
-      {pdfNotice && (
+      {showStatement && pdfNotice && (
         <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-2.5 text-xs font-medium">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -390,9 +402,18 @@ export function ProfitLossView({
       )}
 
       {/* Income Statement Ledger + Category Profit Comparison Chart */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Accounting-Grade Income Statement Waterfall (6 cols) */}
-        <div className="xl:col-span-6 bg-white border border-slate-200/90 rounded-xl overflow-hidden flex flex-col justify-between">
+      <div
+        className={
+          section === 'all' ? 'grid grid-cols-1 xl:grid-cols-12 gap-5' : 'w-full'
+        }
+      >
+        {/* Accounting-Grade Income Statement Waterfall (6 cols or full-width) */}
+        {showStatement && (
+        <div
+          className={`${
+            section === 'all' ? 'xl:col-span-6 ' : ''
+          }bg-white border border-slate-200/90 rounded-xl overflow-hidden flex flex-col justify-between`}
+        >
           <div>
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
               <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
@@ -542,24 +563,110 @@ export function ProfitLossView({
             </div>
           </div>
         </div>
+        )}
 
-        {/* Category Sales vs Gross Profit Chart (6 cols) */}
-        <div className="xl:col-span-6 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col">
-          <div className="mb-4">
-            <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
-              {lang === 'te'
-                ? 'వర్గాల వారీ అమ్మకాలు vs స్థూల లాభం'
-                : 'Category Sales vs Gross Profit'}
-            </h4>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {lang === 'te'
-                ? 'నికర అమ్మకాలు (GST మినహా) మరియు బ్యాచ్ లాభ పోలిక'
-                : 'Taxable revenue compared with gross profit by product category'}
-            </p>
+        {/* Category Sales vs Gross Profit Chart (6 cols or full-width visual analytics) */}
+        {showCategoryChart && (
+        <div
+          className={`${
+            section === 'all' ? 'xl:col-span-6 ' : 'space-y-5 '
+          }bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col`}
+        >
+          <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
+                {lang === 'te'
+                  ? section === 'category_chart'
+                    ? 'వర్గాల వారీ అమ్మకాలు vs స్థూల లాభ మార్జిన్ (%)'
+                    : 'వర్గాల వారీ అమ్మకాలు vs స్థూల లాభం'
+                  : section === 'category_chart'
+                    ? 'Category Sales vs Gross Profit Margin'
+                    : 'Category Sales vs Gross Profit'}
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {lang === 'te'
+                  ? section === 'category_chart'
+                    ? 'నికర అమ్మకాలు (₹), స్థూల లాభం (₹) మరియు స్థూల లాభ మార్జిన్ (%) పోలిక'
+                    : 'నికర అమ్మకాలు (GST మినహా) మరియు బ్యాచ్ లాభ పోలిక'
+                  : section === 'category_chart'
+                    ? 'Net taxable sales (₹) and gross profit (₹) compared against gross margin (%)'
+                    : 'Taxable revenue compared with gross profit by product category'}
+              </p>
+            </div>
+            {section === 'category_chart' && (
+              <span className="text-xs text-slate-600 font-mono-num bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1">
+                {formatDateShort(startISO)} – {formatDateShort(endISO)} · {scopedSales.length}{' '}
+                {lang === 'te' ? 'బిల్లులు' : 'invoices'}
+              </span>
+            )}
           </div>
 
+          {section === 'category_chart' && profitBreakdowns.categories.length > 0 && (() => {
+            const totalCatSales = round2(
+              profitBreakdowns.categories.reduce((acc, c) => acc + c.netSales, 0)
+            );
+            const totalCatCogs = round2(
+              profitBreakdowns.categories.reduce((acc, c) => acc + c.cogs, 0)
+            );
+            const totalCatProfit = round2(
+              profitBreakdowns.categories.reduce((acc, c) => acc + c.profit, 0)
+            );
+            const overallCatMargin =
+              totalCatSales > 0 ? round2((totalCatProfit / totalCatSales) * 100) : 0;
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    {lang === 'te' ? 'మొత్తం నికర అమ్మకాలు' : 'Category Net Sales'}
+                  </p>
+                  <p className="mt-1 font-mono-num tabular-nums text-lg font-bold text-slate-900">
+                    {formatCurrency(totalCatSales)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 font-mono-num">
+                    {profitBreakdowns.categories.length}{' '}
+                    {profitBreakdowns.categories.length === 1 ? 'category' : 'categories'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
+                    {lang === 'te' ? 'మొత్తం స్థూల లాభం' : 'Total Gross Profit'}
+                  </p>
+                  <p
+                    className={`mt-1 font-mono-num tabular-nums text-lg font-bold ${
+                      totalCatProfit >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                    }`}
+                  >
+                    {formatCurrency(totalCatProfit)}
+                  </p>
+                  <p className="text-[11px] text-slate-600 font-mono-num">
+                    {lang === 'te' ? 'బ్యాచ్ ఖర్చు' : 'COGS'} {formatCurrency(totalCatCogs)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-800">
+                    {lang === 'te' ? 'సగటు స్థూల మార్జిన్' : 'Overall Gross Margin'}
+                  </p>
+                  <p
+                    className={`mt-1 font-mono-num tabular-nums text-lg font-bold ${
+                      overallCatMargin >= 0 ? 'text-indigo-800' : 'text-rose-700'
+                    }`}
+                  >
+                    {overallCatMargin}%
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    {lang === 'te' ? 'బ్యాచ్ COGS ఆధారితం' : 'Based on batch COGS'}
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
+
           {profitBreakdowns.categories.length === 0 ? (
-            <div className="flex-1 min-h-[280px] flex flex-col items-center justify-center text-center px-4">
+            <div
+              className={`flex-1 ${
+                section === 'category_chart' ? 'min-h-[340px]' : 'min-h-[280px]'
+              } flex flex-col items-center justify-center text-center px-4`}
+            >
               <p className="text-sm font-semibold text-slate-700">
                 {lang === 'te' ? 'ఈ కాలంలో అమ్మకాల డేటా లేదు' : 'No sales data in this period'}
               </p>
@@ -570,41 +677,69 @@ export function ProfitLossView({
               </p>
             </div>
           ) : (
-            <div className="flex-1 min-h-[290px] w-full">
+            <div className={`${section === 'category_chart' ? 'h-[360px]' : 'h-[290px]'} w-full`}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={profitBreakdowns.categories}
-                  margin={{ top: 8, right: 10, left: -8, bottom: 10 }}
+                  margin={
+                    section === 'category_chart'
+                      ? { top: 12, right: 12, left: -4, bottom: 14 }
+                      : { top: 8, right: 10, left: -8, bottom: 10 }
+                  }
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: '#334155' }}
+                    tick={{ fontSize: 11, fill: '#334155', fontWeight: 500 }}
                     axisLine={false}
                     tickLine={false}
                     interval={0}
                     angle={-10}
                     textAnchor="end"
-                    height={42}
+                    height={46}
                   />
                   <YAxis
+                    yAxisId="amount"
                     tick={{ fontSize: 11, fill: '#64748B' }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={formatCompactINR}
                   />
+                  {section === 'category_chart' && (
+                    <YAxis
+                      yAxisId="margin"
+                      orientation="right"
+                      tick={{ fontSize: 11, fill: '#4F46E5' }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v: number) => `${Math.round(v)}%`}
+                      domain={[
+                        (dataMin: number) => Math.min(0, Math.floor(dataMin / 10) * 10),
+                        (dataMax: number) => Math.max(40, Math.ceil(dataMax / 10) * 10),
+                      ]}
+                    />
+                  )}
+                  <ReferenceLine yAxisId="amount" y={0} stroke="#CBD5E1" />
                   <Tooltip
                     cursor={{ fill: '#F8FAFC' }}
                     content={({ active, payload }) => {
                       if (!active || !payload?.length) return null;
-                      const row = payload[0]?.payload;
+                      const row = payload[0]?.payload as {
+                        label: string;
+                        qty: number;
+                        netSales: number;
+                        cogs: number;
+                        profit: number;
+                        marginPct: number;
+                      };
                       if (!row) return null;
-                      const margin =
-                        row.netSales > 0 ? round2((row.profit / row.netSales) * 100) : 0;
                       return (
-                        <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[195px]">
-                          <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
-                            {row.label}
+                        <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[215px]">
+                          <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                            <span>{row.label}</span>
+                            <span className="text-[11px] font-normal text-slate-500 font-mono-num">
+                              {row.qty.toLocaleString()} units
+                            </span>
                           </div>
                           <div className="space-y-1.5 font-mono-num tabular-nums">
                             <div className="flex justify-between gap-4">
@@ -621,8 +756,22 @@ export function ProfitLossView({
                             </div>
                             <div className="flex justify-between gap-4 pt-1 border-t border-slate-100">
                               <span className="text-slate-600">Gross Profit</span>
-                              <span className="font-bold text-emerald-700">
-                                {formatCurrency(row.profit)} ({margin}%)
+                              <span
+                                className={`font-bold ${
+                                  row.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                                }`}
+                              >
+                                {formatCurrency(row.profit)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span className="text-slate-600">Gross Margin</span>
+                              <span
+                                className={`font-bold ${
+                                  row.marginPct >= 0 ? 'text-indigo-700' : 'text-rose-600'
+                                }`}
+                              >
+                                {row.marginPct}%
                               </span>
                             </div>
                           </div>
@@ -633,30 +782,120 @@ export function ProfitLossView({
                   <Legend
                     iconType="circle"
                     iconSize={8}
-                    wrapperStyle={{ fontSize: '11px' }}
+                    wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }}
                   />
                   <Bar
+                    yAxisId="amount"
                     dataKey="netSales"
-                    name="Net Sales"
+                    name={lang === 'te' ? 'నికర అమ్మకాలు (₹)' : 'Net Sales (₹)'}
                     fill="#334155"
                     radius={[4, 4, 0, 0]}
-                    barSize={18}
+                    barSize={section === 'category_chart' ? 24 : 18}
                   />
                   <Bar
+                    yAxisId="amount"
                     dataKey="profit"
-                    name="Gross Profit"
+                    name={lang === 'te' ? 'స్థూల లాభం (₹)' : 'Gross Profit (₹)'}
                     fill="#059669"
                     radius={[4, 4, 0, 0]}
-                    barSize={18}
+                    barSize={section === 'category_chart' ? 24 : 18}
                   />
+                  {section === 'category_chart' && (
+                    <Bar
+                      yAxisId="margin"
+                      dataKey="marginPct"
+                      name={lang === 'te' ? 'స్థూల మార్జిన్ (%)' : 'Gross Margin (%)'}
+                      fill="#4F46E5"
+                      radius={[4, 4, 0, 0]}
+                      barSize={24}
+                    />
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             </div>
           )}
+
+          {section === 'category_chart' && profitBreakdowns.categories.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border border-slate-200/90">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="text-left px-4 py-2.5">
+                      {lang === 'te' ? 'వర్గం' : 'Category'}
+                    </th>
+                    <th className="text-right px-4 py-2.5">
+                      {lang === 'te' ? 'యూనిట్లు' : 'Units'}
+                    </th>
+                    <th className="text-right px-4 py-2.5">
+                      {lang === 'te' ? 'నికర అమ్మకాలు' : 'Net Sales'}
+                    </th>
+                    <th className="text-right px-4 py-2.5">
+                      {lang === 'te' ? 'COGS' : 'Batch COGS'}
+                    </th>
+                    <th className="text-right px-4 py-2.5">
+                      {lang === 'te' ? 'స్థూల లాభం' : 'Gross Profit'}
+                    </th>
+                    <th className="text-right px-4 py-2.5">
+                      {lang === 'te' ? 'మార్జిన్ %' : 'Gross Margin %'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {profitBreakdowns.categories.map((row) => {
+                    const barWidth = Math.max(0, Math.min(100, Math.abs(row.marginPct)));
+                    return (
+                      <tr key={row.label} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                          {row.label}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-num tabular-nums text-slate-600">
+                          {row.qty.toLocaleString()}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                          {formatCurrency(row.netSales)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-num tabular-nums text-amber-700 whitespace-nowrap">
+                          {formatCurrency(row.cogs)}
+                        </td>
+                        <td
+                          className={`px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold whitespace-nowrap ${
+                            row.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {formatCurrency(row.profit)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2 justify-end">
+                            <span className="hidden sm:block w-16 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <span
+                                className={`block h-full rounded-full ${
+                                  row.marginPct >= 0 ? 'bg-indigo-600' : 'bg-rose-500'
+                                }`}
+                                style={{ width: `${barWidth}%` }}
+                              />
+                            </span>
+                            <span
+                              className={`font-mono-num tabular-nums font-bold w-12 text-right ${
+                                row.marginPct >= 0 ? 'text-indigo-700' : 'text-rose-600'
+                              }`}
+                            >
+                              {row.marginPct}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
+        )}
       </div>
 
       {/* Profitability Breakdowns & Operating Expenses Ledger */}
+      {showStatement && (
       <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
         <div className="p-4 sm:px-5 border-b border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1 bg-slate-100/90 border border-slate-200/70 rounded-lg p-0.5 self-start">
@@ -1042,6 +1281,7 @@ export function ProfitLossView({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

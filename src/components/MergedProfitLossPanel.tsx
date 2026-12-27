@@ -34,6 +34,13 @@ interface Props {
   initialSubTab?: ProfitLossSubTab;
   onNavigate?: (tab: AppTab) => void;
   onOpenInventory?: (opts: InventoryFilterPayload) => void;
+  timeline?: FinancialTimeline;
+  onTimelineChange?: (next: FinancialTimeline) => void;
+  customFrom?: string;
+  customTo?: string;
+  onCustomFromChange?: (iso: string) => void;
+  onCustomToChange?: (iso: string) => void;
+  hideTimelineControl?: boolean;
 }
 
 function normalizeConsolidatedTab(tab: ProfitLossSubTab): ConsolidatedReportTab {
@@ -52,6 +59,13 @@ export function MergedProfitLossPanel({
   initialSubTab = 'all',
   onNavigate,
   onOpenInventory,
+  timeline: controlledTimeline,
+  onTimelineChange,
+  customFrom: controlledCustomFrom,
+  customTo: controlledCustomTo,
+  onCustomFromChange,
+  onCustomToChange,
+  hideTimelineControl = false,
 }: Props) {
   const {
     lang,
@@ -70,9 +84,16 @@ export function MergedProfitLossPanel({
   const [graphScope, setGraphScope] = useState<GraphViewMode>(() =>
     resolveInitialGraphView(initialSubTab)
   );
-  const [timeline, setTimeline] = useState<FinancialTimeline>('30d');
-  const [customFrom, setCustomFrom] = useState<string>(defaultCustomFromISO);
-  const [customTo, setCustomTo] = useState<string>(todayISO);
+  const [localTimeline, setLocalTimeline] = useState<FinancialTimeline>('30d');
+  const [localCustomFrom, setLocalCustomFrom] = useState<string>(defaultCustomFromISO);
+  const [localCustomTo, setLocalCustomTo] = useState<string>(todayISO);
+
+  const timeline = controlledTimeline ?? localTimeline;
+  const setTimeline = onTimelineChange ?? setLocalTimeline;
+  const customFrom = controlledCustomFrom ?? localCustomFrom;
+  const setCustomFrom = onCustomFromChange ?? setLocalCustomFrom;
+  const customTo = controlledCustomTo ?? localCustomTo;
+  const setCustomTo = onCustomToChange ?? setLocalCustomTo;
 
   useEffect(() => {
     setSubTab(normalizeConsolidatedTab(initialSubTab));
@@ -104,23 +125,22 @@ export function MergedProfitLossPanel({
   return (
     <section
       aria-label={lang === 'te' ? 'ఆర్థిక నివేదికలు' : 'Financial Reports'}
-      className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
+      className="bg-white border-2 border-sky-300 rounded-2xl overflow-hidden"
     >
-      {/* Unified Workspace Header: Title + Timeline Control */}
-      <div className="px-4 sm:px-6 pt-5 pb-4 border-b border-slate-200 bg-white space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
-              {t(lang, 'navProfitLoss')}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              {lang === 'te'
-                ? 'అమ్మకాల ఆదాయం, స్టాక్ విలువ, నెలవారీ GST, మరియు నికర లాభ నష్ట విశ్లేషణ'
-                : 'Revenue trends, stock valuation, monthly GST filing exports, and profit & loss'}
-            </p>
-          </div>
-
-          {subTab !== 'gst_reports' && (
+      {/* Unified Financial Report Tabs */}
+      <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 space-y-3">
+        {!hideTimelineControl && subTab !== 'gst_reports' && (
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+                {t(lang, 'navProfitLoss')}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {lang === 'te'
+                  ? 'అమ్మకాల ఆదాయం, స్టాక్ విలువ, నెలవారీ GST, మరియు నికర లాభ నష్ట విశ్లేషణ'
+                  : 'Revenue trends, stock valuation, monthly GST filing exports, and profit & loss'}
+              </p>
+            </div>
             <FinancialTimelineControl
               value={timeline}
               onChange={setTimeline}
@@ -130,15 +150,15 @@ export function MergedProfitLossPanel({
               onCustomToChange={setCustomTo}
               lang={lang}
             />
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Colorful Financial Report Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div
             role="tablist"
             aria-label={lang === 'te' ? 'ఆర్థిక విభాగాలు' : 'Financial report sections'}
-            className="inline-flex items-center gap-1 p-1 bg-sky-50/80 border border-sky-200/80 rounded-xl overflow-x-auto no-scrollbar max-w-full"
+            className="inline-flex items-center gap-1 p-1 bg-sky-50/90 border-2 border-sky-300 rounded-xl overflow-x-auto no-scrollbar max-w-full"
           >
             {navItems.map((item) => {
               const Icon = item.icon;

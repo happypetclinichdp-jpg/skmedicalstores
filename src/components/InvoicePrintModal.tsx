@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -25,6 +25,8 @@ interface Props {
   products: Product[];
   batches: InventoryBatch[];
   customers: Customer[];
+  initialFormat?: 'a4' | 'thermal';
+  autoPrint?: boolean;
   onClose: () => void;
 }
 
@@ -34,12 +36,30 @@ export function InvoicePrintModal({
   products,
   batches,
   customers,
+  initialFormat = 'a4',
+  autoPrint = false,
   onClose,
 }: Props) {
   const { operator, isAdmin, lang, customerFeedback } = useShop();
-  const [format, setFormat] = useState<'a4' | 'thermal'>('a4');
+  const [format, setFormat] = useState<'a4' | 'thermal'>(initialFormat);
   const [copyType, setCopyType] = useState<'CUSTOMER COPY' | 'SHOP COPY'>('CUSTOMER COPY');
   const [copiedWa, setCopiedWa] = useState(false);
+  const autoPrintedInvoiceRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setFormat(initialFormat);
+  }, [invoice.id, initialFormat]);
+
+  useEffect(() => {
+    if (!autoPrint) return;
+    const printKey = `${invoice.id}:${initialFormat}`;
+    if (autoPrintedInvoiceRef.current === printKey) return;
+    autoPrintedInvoiceRef.current = printKey;
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [autoPrint, invoice.id, initialFormat]);
 
   // Post-sale interaction feedback state
   const linkedCustomer = useMemo(

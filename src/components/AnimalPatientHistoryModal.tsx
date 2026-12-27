@@ -7,16 +7,22 @@ import {
   Download,
   FileText,
   FlaskConical,
+  Loader2,
   MessageCircle,
   Phone,
+  Plus,
   Printer,
   Scale,
   Search,
   Stethoscope,
   Syringe,
+  Tag,
+  Trash2,
   X,
 } from 'lucide-react';
+import { VaccinationReminderStickerModal } from './VaccinationReminderStickerModal';
 import { useShop } from '../context/ShopContext';
+import { deleteAnimalWeightLog, saveAnimalWeightLog } from '../services/clinicService';
 import {
   AnimalPatient,
   AnimalWeightLog,
@@ -150,6 +156,10 @@ export function AnimalPatientHistoryModal({
 }: AnimalPatientHistoryModalProps) {
   const {
     shop,
+    operator,
+    isAdmin,
+    lang,
+    animalPatients,
     consultations,
     clinicVaccinations,
     clinicLabReports,
@@ -164,8 +174,38 @@ export function AnimalPatientHistoryModal({
   const [vacFilter, setVacFilter] = useState<VaccinationSubFilter>('all');
   const [txFilter, setTxFilter] = useState<TreatmentSubFilter>('all');
 
+  // Inline weight logging state
   const today = todayISO();
+  const [wtDate, setWtDate] = useState(today);
+  const [wtKg, setWtKg] = useState('');
+  const [wtBcs, setWtBcs] = useState('');
+  const [wtNotes, setWtNotes] = useState('');
+  const [wtSaving, setWtSaving] = useState(false);
+  const [wtError, setWtError] = useState('');
+  const [wtSuccess, setWtSuccess] = useState('');
+  const [confirmDeleteWeightId, setConfirmDeleteWeightId] = useState<string | null>(null);
+  const [deletingWeightId, setDeletingWeightId] = useState<string | null>(null);
+  const [stickerModal, setStickerModal] = useState<{
+    open: boolean;
+    initialRecordId?: string;
+  } | null>(null);
+
   const cutoffDate = useMemo(() => getCutoffISO(dateRange, today), [dateRange, today]);
+
+  const linkedPatient = useMemo(() => {
+    const normAnimal = target.animalName.trim().toLowerCase();
+    const normOwner = target.ownerName.trim().toLowerCase();
+    return (
+      animalPatients.find((p) => {
+        if (target.id && p.id === target.id) return true;
+        const sameName = Boolean(normAnimal) && p.animalName.trim().toLowerCase() === normAnimal;
+        const sameOwner =
+          Boolean(target.customerId && p.customerId && p.customerId === target.customerId) ||
+          (Boolean(normOwner) && p.ownerName.trim().toLowerCase() === normOwner);
+        return sameName && sameOwner;
+      }) || null
+    );
+  }, [animalPatients, target]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -173,11 +213,11 @@ export function AnimalPatientHistoryModal({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !stickerModal?.open) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, stickerModal?.open]);
 
   const rawRecords = useMemo(() => {
     const normAnimal = target.animalName.trim().toLowerCase();
@@ -237,7 +277,8 @@ export function AnimalPatientHistoryModal({
 
     const weightList = animalWeightLogs
       .filter((w) => {
-        if (target.id && w.patientId && w.patientId === target.id) return true;
+        const effectiveId = target.id || linkedPatient?.id;
+        if (effectiveId && w.patientId && w.patientId === effectiveId) return true;
         return !w.patientId && Boolean(normAnimal) && w.patientName.trim().toLowerCase() === normAnimal;
       })
       .sort((a, b) => (b.recordedDate || '').localeCompare(a.recordedDate || ''));
@@ -252,6 +293,7 @@ export function AnimalPatientHistoryModal({
     };
   }, [
     target,
+    linkedPatient,
     consultations,
     clinicVaccinations,
     clinicLabReports,
@@ -259,6 +301,67 @@ export function AnimalPatientHistoryModal({
     animalWeightLogs,
     vetPrescriptions,
   ]);
+
+  const latestWeightKg =
+    rawRecords.weights[0]?.weightKg ||
+    linkedPatient?.weightKg ||
+    target.weightKg ||
+    0;
+
+  const handleAddWeight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shop || !operator || !linkedPatient) return;
+    const numericWeight = Number(wtKg);
+    if (!Number.isFinite(numericWeight) || numericWeight <= 0 || numericWeight > 5000) {
+      setWtError('Enter a valid weight between 0.05 and 5000 kg.');
+      return;
+    }
+    const parsedBcs = wtBcs.trim() ? Number(wtBcs) : undefined;
+    if (
+      parsedBcs !== undefined &&
+      (!Number.isFinite(parsedBcs) || parsedBcs < 1 || parsedBcs > 9)
+    ) {
+      setWtError('Body Condition Score (BCS) must be between 1 and 9.');
+      return;
+    }
+    setWtSaving(true);
+    setWtError('');
+    setWtSuccess('');
+    try {
+      const latestDate = rawRecords.weights[0]?.recordedDate || '';
+      const shouldSyncProfile = !latestDate || wtDate >= latestDate;
+      await saveAnimalWeightLog(shop, operator, {
+        patient: linkedPatient,
+        recordedDate: wtDate || today,
+        weightKg: numericWeight,
+        bodyConditionScore: parsedBcs,
+        notes: wtNotes,
+        syncPatientWeight: shouldSyncProfile,
+      });
+      setWtKg('');
+      setWtBcs('');
+      setWtNotes('');
+      setWtSuccess(`Saved ${numericWeight} kg for ${linkedPatient.animalName}.`);
+    } catch (err) {
+      setWtError(err instanceof Error ? err.message : 'Failed to save weight log.');
+    } finally {
+      setWtSaving(false);
+    }
+  };
+
+  const handleDeleteWeight = async (log: AnimalWeightLog) => {
+    if (!shop || !operator || !isAdmin) return;
+    setDeletingWeightId(log.id);
+    setWtError('');
+    try {
+      await deleteAnimalWeightLog(shop, operator, log);
+      setConfirmDeleteWeightId(null);
+    } catch (err) {
+      setWtError(err instanceof Error ? err.message : 'Failed to delete weight log.');
+    } finally {
+      setDeletingWeightId(null);
+    }
+  };
 
   const weightDeltas = useMemo(() => {
     const map = new Map<string, number | null>();
@@ -760,16 +863,31 @@ export function AnimalPatientHistoryModal({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 pt-2 border-t border-slate-100">
-          <span>
-            Doctor: <strong className="text-slate-800 font-semibold">{v.doctorName || '—'}</strong>
-          </span>
-          <span className="font-mono-num">
-            Fee: <strong className="text-slate-800 font-semibold">{formatCurrency(v.fee || 0)}</strong>{' '}
-            <span className={v.paymentStatus === 'paid' ? 'text-emerald-700' : 'text-amber-700'}>
-              ({v.paymentStatus === 'paid' ? 'Paid' : 'Pending'} · {v.paymentMode})
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            <span>
+              Doctor: <strong className="text-slate-800 font-semibold">{v.doctorName || '—'}</strong>
             </span>
-          </span>
+            <span className="font-mono-num">
+              Fee: <strong className="text-slate-800 font-semibold">{formatCurrency(v.fee || 0)}</strong>{' '}
+              <span className={v.paymentStatus === 'paid' ? 'text-emerald-700' : 'text-amber-700'}>
+                ({v.paymentStatus === 'paid' ? 'Paid' : 'Pending'} · {v.paymentMode})
+              </span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStickerModal({ open: true, initialRecordId: v.id })}
+            className="no-print inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            title={
+              lang === 'te'
+                ? 'వ్యాక్సినేషన్ రిమైండర్ స్టికర్ ప్రింట్'
+                : 'Print adhesive vaccination reminder sticker'
+            }
+          >
+            <Tag className="w-3 h-3" />
+            {lang === 'te' ? 'స్టికర్' : 'Sticker'}
+          </button>
         </div>
 
         {v.notes && (
@@ -1210,8 +1328,9 @@ export function AnimalPatientHistoryModal({
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
+    <>
+      <div
+        className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={`Full history for ${target.animalName}`}
@@ -1271,12 +1390,14 @@ export function AnimalPatientHistoryModal({
 
             <p className="text-xs text-slate-600 font-mono-num">
               {[
-                target.patientCode,
-                target.sex ? formatSexDisplay(target.sex) : '',
-                target.ageText,
-                target.weightKg && target.weightKg > 0 ? `${target.weightKg} kg` : '',
-                target.tagOrMicrochip ? `Tag: ${target.tagOrMicrochip}` : '',
-                target.coatColor,
+                target.patientCode || linkedPatient?.patientCode,
+                target.sex || linkedPatient?.sex ? formatSexDisplay(target.sex || linkedPatient?.sex || '') : '',
+                target.ageText || linkedPatient?.ageText,
+                latestWeightKg > 0 ? `${latestWeightKg} kg` : '',
+                target.tagOrMicrochip || linkedPatient?.tagOrMicrochip
+                  ? `Tag: ${target.tagOrMicrochip || linkedPatient?.tagOrMicrochip}`
+                  : '',
+                target.coatColor || linkedPatient?.coatColor,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -1313,7 +1434,20 @@ export function AnimalPatientHistoryModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 no-print">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+            <button
+              type="button"
+              onClick={() => setStickerModal({ open: true })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer"
+              title={
+                lang === 'te'
+                  ? 'వ్యాక్సినేషన్ రిమైండర్ స్టికర్లు ప్రింట్'
+                  : 'Print adhesive vaccination reminder stickers'
+              }
+            >
+              <Tag className="w-3.5 h-3.5" />
+              {lang === 'te' ? 'స్టికర్లు' : 'Stickers'}
+            </button>
             <button
               type="button"
               onClick={handleExportCsv}
@@ -1629,72 +1763,227 @@ export function AnimalPatientHistoryModal({
                 visibleTreatments.map(renderTimelineItem)
               ))}
 
-            {activeTab === 'weights' &&
-              (filtered.weights.length === 0 ? (
-                <div className="py-10 px-4 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/60">
-                  <p className="text-sm font-semibold text-slate-800">No weight logs found</p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Recorded weight and body condition measurements will appear here.
+            {activeTab === 'weights' && (
+              <div className="space-y-3">
+                {linkedPatient ? (
+                  <form
+                    onSubmit={handleAddWeight}
+                    className="no-print border border-sky-200 bg-sky-50/50 rounded-xl p-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Scale className="w-3.5 h-3.5 text-sky-700" />
+                        Log New Weight &amp; Body Condition
+                      </p>
+                      <span className="text-[11px] text-slate-600">
+                        Automatically updates the patient&apos;s current dosing weight
+                      </span>
+                    </div>
+
+                    {wtError && (
+                      <p className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5">
+                        {wtError}
+                      </p>
+                    )}
+                    {wtSuccess && (
+                      <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+                        {wtSuccess}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+                      <div className="col-span-1 sm:col-span-3">
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Date
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={wtDate}
+                          onChange={(e) => setWtDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="col-span-1 sm:col-span-2">
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Weight (kg) *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0.05"
+                          max="5000"
+                          required
+                          value={wtKg}
+                          onChange={(e) => setWtKg(e.target.value)}
+                          placeholder={latestWeightKg > 0 ? String(latestWeightKg) : 'e.g. 24.5'}
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="col-span-1 sm:col-span-2">
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          BCS (1–9)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="9"
+                          value={wtBcs}
+                          onChange={(e) => setWtBcs(e.target.value)}
+                          placeholder="Optional"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="col-span-1 sm:col-span-3">
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Notes
+                        </label>
+                        <input
+                          type="text"
+                          value={wtNotes}
+                          onChange={(e) => setWtNotes(e.target.value)}
+                          placeholder="e.g., Post-deworming check"
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-2">
+                        <button
+                          type="submit"
+                          disabled={wtSaving}
+                          className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-60 rounded-lg cursor-pointer"
+                        >
+                          {wtSaving ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5" />
+                          )}
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="no-print text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                    Register this animal in the Patients tab to log weight measurements and sync dosing weight.
                   </p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                        <th className="py-2.5 px-4">Date</th>
-                        <th className="py-2.5 px-4">Weight (kg)</th>
-                        <th className="py-2.5 px-4">Change</th>
-                        <th className="py-2.5 px-4">BCS</th>
-                        <th className="py-2.5 px-4">Recorded By</th>
-                        <th className="py-2.5 px-4">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filtered.weights.map((w) => {
-                        const delta = weightDeltas.get(w.id);
-                        return (
-                          <tr key={w.id} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 px-4 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
-                              {w.recordedDate}
-                            </td>
-                            <td className="py-2.5 px-4 font-mono-num font-bold text-slate-900 whitespace-nowrap">
-                              {w.weightKg} kg
-                            </td>
-                            <td className="py-2.5 px-4 font-mono-num font-semibold whitespace-nowrap">
-                              {delta === null || delta === undefined ? (
-                                <span className="text-slate-500">Baseline</span>
-                              ) : (
-                                <span
-                                  className={
-                                    delta > 0
-                                      ? 'text-emerald-700'
-                                      : delta < 0
-                                        ? 'text-rose-700'
-                                        : 'text-slate-600'
-                                  }
-                                >
-                                  {delta > 0 ? `+${delta}` : delta} kg
-                                </span>
+                )}
+
+                {filtered.weights.length === 0 ? (
+                  <div className="py-10 px-4 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/60">
+                    <p className="text-sm font-semibold text-slate-800">No weight logs found</p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Recorded weight and body condition measurements will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                          <th className="py-2.5 px-4">Date</th>
+                          <th className="py-2.5 px-4">Weight (kg)</th>
+                          <th className="py-2.5 px-4">Change</th>
+                          <th className="py-2.5 px-4">BCS</th>
+                          <th className="py-2.5 px-4">Recorded By</th>
+                          <th className="py-2.5 px-4">Notes</th>
+                          {isAdmin && (
+                            <th className="py-2.5 px-4 text-right no-print">Action</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filtered.weights.map((w) => {
+                          const delta = weightDeltas.get(w.id);
+                          return (
+                            <tr key={w.id} className="hover:bg-slate-50/70">
+                              <td className="py-2.5 px-4 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                                {w.recordedDate}
+                              </td>
+                              <td className="py-2.5 px-4 font-mono-num font-bold text-slate-900 whitespace-nowrap">
+                                {w.weightKg} kg
+                              </td>
+                              <td className="py-2.5 px-4 font-mono-num font-semibold whitespace-nowrap">
+                                {delta === null || delta === undefined ? (
+                                  <span className="text-slate-500">Baseline</span>
+                                ) : (
+                                  <span
+                                    className={
+                                      delta > 0
+                                        ? 'text-emerald-700'
+                                        : delta < 0
+                                          ? 'text-rose-700'
+                                          : 'text-slate-600'
+                                    }
+                                  >
+                                    {delta > 0 ? `+${delta}` : delta} kg
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">
+                                {w.bodyConditionScore ? `${w.bodyConditionScore}/9` : '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">
+                                {w.recordedByName || '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-700">{w.notes || '—'}</td>
+                              {isAdmin && (
+                                <td className="py-2.5 px-4 text-right whitespace-nowrap no-print">
+                                  {confirmDeleteWeightId === w.id ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={deletingWeightId === w.id}
+                                        onClick={() => void handleDeleteWeight(w)}
+                                        className="px-2 py-1 text-[11px] font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-md cursor-pointer"
+                                      >
+                                        Delete
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteWeightId(null)}
+                                        className="px-1.5 py-1 text-[11px] text-slate-600 hover:text-slate-900 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteWeightId(w.id)}
+                                      title="Delete weight log"
+                                      className="p-1 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-md cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </td>
                               )}
-                            </td>
-                            <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">
-                              {w.bodyConditionScore ? `${w.bodyConditionScore}/9` : '—'}
-                            </td>
-                            <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">
-                              {w.recordedByName || '—'}
-                            </td>
-                            <td className="py-2.5 px-4 text-slate-700">{w.notes || '—'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
     </div>
+
+      {stickerModal?.open && (
+        <VaccinationReminderStickerModal
+          open={stickerModal.open}
+          lang={lang}
+          shop={shop}
+          target={target}
+          vaccinations={rawRecords.vaccinations}
+          initialRecordId={stickerModal.initialRecordId}
+          onClose={() => setStickerModal(null)}
+        />
+      )}
+    </>
   );
 }

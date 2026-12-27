@@ -5,6 +5,7 @@ import {
   Edit3,
   FileText,
   FlaskConical,
+  History,
   Loader2,
   Plus,
   Printer,
@@ -30,6 +31,11 @@ import {
 import { CustomerSelectOrNewField } from './CustomerSelectOrNewField';
 import { formatCurrency, todayISO } from '../utils/calculations';
 import { getPaymentModeTextClass } from '../utils/categoryTheme';
+import {
+  AnimalPatientHistoryModal,
+  PatientHistoryTarget,
+  patientToHistoryTarget,
+} from './AnimalPatientHistoryModal';
 
 const LAB_CATEGORIES: {
   category: ClinicLabCategory;
@@ -156,6 +162,30 @@ export function VetClinicLabsTab({
   const [editingOrder, setEditingOrder] = useState<ClinicLabReport | null>(null);
   const [resultModalItem, setResultModalItem] = useState<ClinicLabReport | null>(null);
   const [slipItem, setSlipItem] = useState<ClinicLabReport | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<PatientHistoryTarget | null>(null);
+
+  const openHistoryFor = (r: ClinicLabReport) => {
+    const matched = animalPatients.find((p) => {
+      if (r.patientId && p.id === r.patientId) return true;
+      const sameName = p.animalName.trim().toLowerCase() === r.patientName.trim().toLowerCase();
+      const sameOwner =
+        (r.customerId && p.customerId && p.customerId === r.customerId) ||
+        p.ownerName.trim().toLowerCase() === r.ownerName.trim().toLowerCase();
+      return sameName && sameOwner;
+    });
+    if (matched) {
+      setHistoryTarget(patientToHistoryTarget(matched));
+    } else {
+      setHistoryTarget({
+        id: r.patientId,
+        animalName: r.patientName,
+        species: r.species,
+        customerId: r.customerId,
+        ownerName: r.ownerName,
+        ownerMobile: r.ownerMobile,
+      });
+    }
+  };
 
   // Order form state
   const [patientId, setPatientId] = useState('');
@@ -797,9 +827,14 @@ export function VetClinicLabsTab({
                         </p>
                       </td>
                       <td className="py-3 px-3">
-                        <p className="font-semibold text-slate-900">
-                          {r.patientName} · <span className="font-normal text-slate-600">{r.species}</span>
-                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openHistoryFor(r)}
+                          className="font-semibold text-slate-900 hover:text-sky-700 hover:underline text-left cursor-pointer"
+                        >
+                          {r.patientName}{' '}
+                          <span className="font-normal text-slate-600">· {r.species}</span>
+                        </button>
                         <p className="text-[11px] text-slate-500 font-mono-num mt-0.5">
                           {r.ownerName}
                           {r.ownerMobile ? ` · ${r.ownerMobile}` : ''}
@@ -840,6 +875,15 @@ export function VetClinicLabsTab({
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openHistoryFor(r)}
+                            title="View Full Vaccination & Treatment History"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors cursor-pointer"
+                          >
+                            <History className="w-3 h-3" />
+                            History
+                          </button>
                           <button
                             type="button"
                             onClick={() => openResultModal(r)}
@@ -1494,6 +1538,13 @@ export function VetClinicLabsTab({
             </div>
           </div>
         </div>
+      )}
+      {historyTarget && (
+        <AnimalPatientHistoryModal
+          target={historyTarget}
+          initialTab="treatments"
+          onClose={() => setHistoryTarget(null)}
+        />
       )}
     </div>
   );

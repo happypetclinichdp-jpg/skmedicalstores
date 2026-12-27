@@ -146,15 +146,22 @@
   #printable-prescription,
   #printable-prescription *,
   #printable-patient-history,
-  #printable-patient-history * {
+  #printable-patient-history *,
+  #printable-vaccination-stickers,
+  #printable-vaccination-stickers * {
     visibility: visible;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  body.printing-vac-stickers #printable-patient-history,
+  body.printing-vac-stickers #printable-patient-history * {
+    visibility: hidden !important;
+  }
   #printable-invoice,
   #printable-barcode-labels,
   #printable-prescription,
-  #printable-patient-history {
+  #printable-patient-history,
+  #printable-vaccination-stickers {
     position: absolute;
     left: 0;
     top: 0;
@@ -173,7 +180,8 @@
   #printable-prescription tr,
   #printable-prescription .rx-print-avoid-break,
   #printable-patient-history tr,
-  #printable-patient-history .history-print-avoid-break {
+  #printable-patient-history .history-print-avoid-break,
+  #printable-vaccination-stickers .vac-sticker-card {
     break-inside: avoid;
     page-break-inside: avoid;
   }

@@ -59,6 +59,12 @@ export function VetClinicPatientsTab({ onQuickAction }: VetClinicPatientsTabProp
     lang,
     customers,
     animalPatients,
+    clinicVaccinations,
+    consultations,
+    vetPrescriptions,
+    clinicLabReports,
+    clinicAdmissions,
+    animalWeightLogs,
   } = useShop();
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -107,6 +113,84 @@ export function VetClinicPatientsTab({ onQuickAction }: VetClinicPatientsTabProp
       );
     });
   }, [animalPatients, searchTerm, speciesFilter, statusFilter]);
+
+  const patientMetaMap = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const map = new Map<string, { total: number; overdueVaccines: number; latestWeight: number }>();
+
+    for (const p of animalPatients) {
+      const normName = p.animalName.trim().toLowerCase();
+      const normOwner = p.ownerName.trim().toLowerCase();
+      const normTag = (p.tagOrMicrochip || '').trim().toLowerCase();
+
+      const matches = (
+        pid: string | undefined,
+        pName: string,
+        cId: string | undefined,
+        oName: string
+      ) => {
+        if (pid && pid === p.id) return true;
+        const sameName = Boolean(normName) && pName.trim().toLowerCase() === normName;
+        const sameOwner =
+          Boolean(p.customerId && cId && cId === p.customerId) ||
+          (Boolean(normOwner) && oName.trim().toLowerCase() === normOwner);
+        return sameName && sameOwner;
+      };
+
+      const vacs = clinicVaccinations.filter((v) =>
+        matches(v.patientId, v.patientName, v.customerId, v.ownerName)
+      );
+      const overdueVaccines = vacs.filter(
+        (v) => Boolean(v.nextDueDate) && v.nextDueDate < today
+      ).length;
+
+      const consultCount = consultations.filter((c) => {
+        const sameOwner =
+          Boolean(p.customerId && c.customerId && c.customerId === p.customerId) ||
+          (Boolean(normOwner) &&
+            c.customerName.trim().toLowerCase() === normOwner &&
+            (!c.customerMobile || !p.ownerMobile || c.customerMobile === p.ownerMobile));
+        const details = (c.animalDetails || '').toLowerCase();
+        const mentions =
+          (Boolean(normName) && details.includes(normName)) ||
+          (Boolean(normTag) && details.includes(normTag));
+        return sameOwner && (mentions || !c.animalDetails);
+      }).length;
+
+      const rxCount = vetPrescriptions.filter((rx) =>
+        matches(rx.patientId, rx.patientName, rx.customerId, rx.ownerName)
+      ).length;
+      const labCount = clinicLabReports.filter((l) =>
+        matches(l.patientId, l.patientName, l.customerId, l.ownerName)
+      ).length;
+      const ipdCount = clinicAdmissions.filter((a) =>
+        matches(a.patientId, a.patientName, a.customerId, a.ownerName)
+      ).length;
+      const weights = animalWeightLogs
+        .filter(
+          (w) =>
+            (w.patientId && w.patientId === p.id) ||
+            (!w.patientId && Boolean(normName) && w.patientName.trim().toLowerCase() === normName)
+        )
+        .sort((a, b) => (b.recordedDate || '').localeCompare(a.recordedDate || ''));
+
+      map.set(p.id, {
+        total: vacs.length + consultCount + rxCount + labCount + ipdCount + weights.length,
+        overdueVaccines,
+        latestWeight: weights[0]?.weightKg || p.weightKg || 0,
+      });
+    }
+
+    return map;
+  }, [
+    animalPatients,
+    clinicVaccinations,
+    consultations,
+    vetPrescriptions,
+    clinicLabReports,
+    clinicAdmissions,
+    animalWeightLogs,
+  ]);
 
   const openNew = () => {
     setEditing(null);
@@ -324,7 +408,9 @@ export function VetClinicPatientsTab({ onQuickAction }: VetClinicPatientsTabProp
                       <p className="font-medium text-slate-900">{p.breed || '—'}</p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         {p.species}
-                        {p.weightKg > 0 ? ` · ${p.weightKg} kg` : ''}
+                        {(patientMetaMap.get(p.id)?.latestWeight || p.weightKg) > 0
+                          ? ` · ${patientMetaMap.get(p.id)?.latestWeight || p.weightKg} kg`
+                          : ''}
                       </p>
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap font-mono-num tabular-nums text-slate-800">
@@ -352,8 +438,14 @@ export function VetClinicPatientsTab({ onQuickAction }: VetClinicPatientsTabProp
                           {p.chronicConditions}
                         </p>
                       ) : null}
-                      {!p.allergies && !p.chronicConditions && (
+                      {!p.allergies && !p.chronicConditions && (patientMetaMap.get(p.id)?.overdueVaccines || 0) === 0 && (
                         <span className="text-[11px] text-slate-600">No alerts recorded</span>
+                      )}
+                      {(patientMetaMap.get(p.id)?.overdueVaccines || 0) > 0 && (
+                        <p className="text-[11px] text-amber-800 font-semibold mt-0.5">
+                          {patientMetaMap.get(p.id)?.overdueVaccines} booster
+                          {(patientMetaMap.get(p.id)?.overdueVaccines || 0) === 1 ? '' : 's'} overdue
+                        </p>
                       )}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
@@ -399,6 +491,11 @@ export function VetClinicPatientsTab({ onQuickAction }: VetClinicPatientsTabProp
                         >
                           <History className="w-3.5 h-3.5" />
                           History
+                          {(patientMetaMap.get(p.id)?.total || 0) > 0 && (
+                            <span className="font-mono-num text-[11px] text-sky-700">
+                              ({patientMetaMap.get(p.id)?.total})
+                            </span>
+                          )}
                         </button>
                         <button
                           type="button"

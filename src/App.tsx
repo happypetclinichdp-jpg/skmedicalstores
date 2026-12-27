@@ -189,6 +189,21 @@ function WorkspaceShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<SalesInvoice | null>(null);
+  const [activeInvoiceOptions, setActiveInvoiceOptions] = useState<{
+    format: 'a4' | 'thermal';
+    autoPrint: boolean;
+  }>({ format: 'a4', autoPrint: false });
+
+  const openInvoiceModal = useCallback(
+    (inv: SalesInvoice, opts?: { format?: 'a4' | 'thermal'; autoPrint?: boolean }) => {
+      setActiveInvoiceOptions({
+        format: opts?.format ?? 'a4',
+        autoPrint: Boolean(opts?.autoPrint),
+      });
+      setActiveInvoice(inv);
+    },
+    []
+  );
   const [showStaffSwitch, setShowStaffSwitch] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [shortcutToast, setShortcutToast] = useState<string | null>(null);
@@ -335,6 +350,12 @@ function WorkspaceShell() {
     },
     []
   );
+
+  const handleSendPayloadToBilling = useCallback((payload: PendingBillingPayload) => {
+    setPendingBillingItems(payload);
+    setPendingSalesTab('pos');
+    setActiveTab('billing');
+  }, []);
 
   const consumePurchaseDraft = useCallback(() => setPendingPurchaseDraft(null), []);
   const consumePurchaseRegisterFilter = useCallback(
@@ -971,8 +992,8 @@ function WorkspaceShell() {
               operator?.permissions.canCreateSales ||
               operator?.permissions.canEditCustomers) && (
               <BillingView
-                onInvoiceCreated={(inv) => setActiveInvoice(inv)}
-                onInspectInvoice={(inv) => setActiveInvoice(inv)}
+                onInvoiceCreated={(inv) => openInvoiceModal(inv)}
+                onInspectInvoice={openInvoiceModal}
                 pendingItems={pendingBillingItems}
                 onConsumePendingItems={consumePendingBillingItems}
                 initialSalesTab={pendingSalesTab}
@@ -999,6 +1020,11 @@ function WorkspaceShell() {
                 pendingAction={pendingVetClinicAction}
                 onConsumePendingAction={consumeVetClinicAction}
                 onOpenDashboardVaccinations={handleOpenDashboardVaccinations}
+                onSendToBilling={
+                  isAdmin || operator?.permissions.canCreateSales
+                    ? handleSendPayloadToBilling
+                    : undefined
+                }
               />
             )}
           {safeActiveTab === 'grooming' && (isAdmin || operator?.permissions.canAccessGrooming) && (
@@ -1278,7 +1304,12 @@ function WorkspaceShell() {
           products={products}
           batches={batches}
           customers={customers}
-          onClose={() => setActiveInvoice(null)}
+          initialFormat={activeInvoiceOptions.format}
+          autoPrint={activeInvoiceOptions.autoPrint}
+          onClose={() => {
+            setActiveInvoice(null);
+            setActiveInvoiceOptions({ format: 'a4', autoPrint: false });
+          }}
         />
       )}
 

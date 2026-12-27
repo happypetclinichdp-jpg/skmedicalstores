@@ -33,6 +33,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import type { PendingBillingPayload } from './BillingView';
 import { useShop } from '../context/ShopContext';
 import {
   deleteVetConsultation,
@@ -184,6 +185,7 @@ interface VetConsultantViewProps {
   pendingAction?: VetClinicPendingAction | null;
   onConsumePendingAction?: () => void;
   onOpenDashboardVaccinations?: (patient: AnimalPatient) => void;
+  onSendToBilling?: (payload: PendingBillingPayload) => void;
 }
 
 export function VetConsultantView({
@@ -192,6 +194,7 @@ export function VetConsultantView({
   pendingAction,
   onConsumePendingAction,
   onOpenDashboardVaccinations,
+  onSendToBilling,
 }: VetConsultantViewProps = {}) {
   const {
     shop,
@@ -1086,7 +1089,7 @@ export function VetConsultantView({
       items: [
         {
           id: 'opd',
-          label: 'OPD',
+          label: lang === 'te' ? 'OPD చికిత్స' : 'OPD',
           count: stats.inClinicCount,
           icon: Stethoscope,
         },
@@ -1108,7 +1111,7 @@ export function VetConsultantView({
         },
         {
           id: 'ipd',
-          label: 'IPD',
+          label: lang === 'te' ? 'IPD వార్డ్' : 'IPD',
           count: clinicSummary.activeIpd,
           icon: Activity,
         },
@@ -1178,19 +1181,19 @@ export function VetConsultantView({
         className="bg-white border border-slate-200 rounded-2xl overflow-x-clip print:border-none print:shadow-none print:rounded-none"
       >
         {/* Top Header: Vet Clinic Title at Top-Left, Unified Workspace Switcher (OPD, Online Consultation, Home/Farm Visit, IPD, Patients, Lab, Rx & Dose) on Right */}
-        <div className="px-3.5 sm:px-6 pt-4 pb-3.5 border-b border-slate-200 bg-white rounded-t-2xl print:hidden min-w-0">
-          <div className="flex items-start justify-between gap-2 sm:gap-3 min-w-0">
-            <div className="shrink-0 pt-1">
+        <div className="px-3.5 sm:px-6 pt-3.5 pb-3 border-b border-slate-200 bg-white rounded-t-2xl print:hidden min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 min-w-0">
+            <div className="flex items-center justify-between gap-2 shrink-0">
               <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
                 {lang === 'te' ? 'వెట్ క్లినిక్' : 'Vet Clinic'}
               </h1>
             </div>
 
-            {/* Unified Top-Right Tab Control */}
+            {/* Unified Horizontal Tab Strip (smooth swipe on mobile, crisp wrap on desktop) */}
             <div
               role="tablist"
               aria-label={lang === 'te' ? 'వెట్ క్లినిక్ విభాగాలు' : 'Vet clinic workspace sections'}
-              className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center sm:justify-end gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl min-w-0 flex-1 sm:flex-initial max-w-full"
+              className="flex flex-nowrap sm:flex-wrap xl:flex-nowrap items-center gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto max-w-full min-w-0"
             >
               {[...(navGroups[0]?.items || []), ...(navGroups[1]?.items || [])].map((item) => {
                 const Icon = item.icon;
@@ -1234,7 +1237,7 @@ export function VetConsultantView({
                     aria-controls={`vet-clinic-panel-${item.id}`}
                     type="button"
                     onClick={() => switchClinicSection(item.id)}
-                    className={`h-8 min-w-0 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold rounded-lg whitespace-nowrap sm:shrink-0 cursor-pointer transition-colors ${
+                    className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       active ? tabPalette.active : tabPalette.idle
                     }`}
                   >
@@ -1277,7 +1280,7 @@ export function VetConsultantView({
                   setCareSubMode('lab');
                   setLabSourceLabel(null);
                 }}
-                className={`h-8 min-w-0 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold rounded-lg whitespace-nowrap sm:shrink-0 cursor-pointer transition-colors ${
+                className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   careSubMode === 'lab'
                     ? 'bg-violet-600 text-white shadow-xs'
                     : 'bg-white text-slate-800 hover:bg-violet-50/70'
@@ -1382,6 +1385,7 @@ export function VetConsultantView({
                     setPrefillConsultation(null);
                     setPrefillAdmission(null);
                   }}
+                  onSendToBilling={onSendToBilling}
                 />
               )}
 

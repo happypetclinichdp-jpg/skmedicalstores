@@ -76,6 +76,13 @@ import {
 } from '../utils/gstReportExport';
 import { CustomersView } from './CustomersView';
 import { CustomerFormModal } from './CustomerFormModal';
+import {
+  CLINIC_FEES_UPDATED_EVENT,
+  ClinicFeePreset,
+  getClinicFeePresetDisplayName,
+  getClinicFeePresetDisplaySubtitle,
+  loadClinicFeePresets,
+} from '../utils/clinicFeePresets';
 
 interface PosServicePreset {
   id: string;
@@ -84,58 +91,6 @@ interface PosServicePreset {
   fee: number;
   code: string;
 }
-
-const VET_CONSULTATION_PRESETS: PosServicePreset[] = [
-  {
-    id: 'consult_opd',
-    name: 'OPD Vet Consultation',
-    subtitle: 'In-clinic checkup',
-    fee: 200,
-    code: 'OPD',
-  },
-  {
-    id: 'consult_followup',
-    name: 'Follow-up Checkup',
-    subtitle: 'Review & re-examination',
-    fee: 100,
-    code: 'FOLLOWUP',
-  },
-  {
-    id: 'consult_vaccination',
-    name: 'Vaccination Consultation & Admin',
-    subtitle: 'Preventive care',
-    fee: 250,
-    code: 'VACC',
-  },
-  {
-    id: 'consult_farm_visit',
-    name: 'Farm / Home Visit Consultation',
-    subtitle: 'On-site livestock / pet visit',
-    fee: 400,
-    code: 'VISIT',
-  },
-  {
-    id: 'consult_emergency',
-    name: 'Emergency / Night Consultation',
-    subtitle: 'Urgent clinical care',
-    fee: 500,
-    code: 'EMERG',
-  },
-  {
-    id: 'consult_online',
-    name: 'Online Audio / Video Consultation',
-    subtitle: 'Tele-vet session',
-    fee: 150,
-    code: 'ONLINE',
-  },
-  {
-    id: 'consult_custom',
-    name: 'Custom Consultation Fee',
-    subtitle: 'Custom clinical exam & advisory fee',
-    fee: 200,
-    code: 'CON-CUSTOM',
-  },
-];
 
 const POS_GROOMING_PACKAGES: PosServicePreset[] = [
   {
@@ -210,14 +165,32 @@ export type BillHistoryFilter =
   | 'grooming'
   | 'consultation';
 
+export interface PendingBillingServiceItem {
+  id: string;
+  name: string;
+  fee: number;
+  code: string;
+  kind: 'vet_consultation' | 'pet_grooming';
+}
+
 export interface PendingBillingPayload {
   sourceLabel: string;
   items: { batch: InventoryBatch; qty: number }[];
+  services?: PendingBillingServiceItem[];
+  customer?: {
+    customerId?: string;
+    name?: string;
+    mobile?: string;
+    villageTown?: string;
+  };
 }
 
 interface Props {
   onInvoiceCreated: (inv: SalesInvoice) => void;
-  onInspectInvoice?: (inv: SalesInvoice) => void;
+  onInspectInvoice?: (
+    inv: SalesInvoice,
+    opts?: { format?: 'a4' | 'thermal'; autoPrint?: boolean }
+  ) => void;
   pendingItems?: PendingBillingPayload | null;
   onConsumePendingItems?: () => void;
   initialCatalogFilter?: BillingCatalogFilter | null;
@@ -262,6 +235,17 @@ export function BillingView({
 
   const canCreateSales = isAdmin || Boolean(operator?.permissions?.canCreateSales);
   const canManageCustomers = isAdmin || Boolean(operator?.permissions?.canEditCustomers);
+
+  const [clinicFeePresets, setClinicFeePresets] = useState<ClinicFeePreset[]>(() =>
+    loadClinicFeePresets(shop?.id)
+  );
+
+  useEffect(() => {
+    setClinicFeePresets(loadClinicFeePresets(shop?.id));
+    const onFeesUpdated = () => setClinicFeePresets(loadClinicFeePresets(shop?.id));
+    window.addEventListener(CLINIC_FEES_UPDATED_EVENT, onFeesUpdated);
+    return () => window.removeEventListener(CLINIC_FEES_UPDATED_EVENT, onFeesUpdated);
+  }, [shop?.id]);
 
   const posSectionRef = useRef<HTMLDivElement | null>(null);
   const billsSectionRef = useRef<HTMLDivElement | null>(null);
@@ -356,38 +340,120 @@ export function BillingView({
       .slice(0, 8);
   }, [activeCustomers, customerSearch]);
 
-  // Consume incoming Pet Store cart items transferred into Sales Billing POS
+  // Consume incoming Pet Store / Rx items & consultation fees transferred into Sales Billing POS
   useEffect(() => {
-    if (!pendingItems || pendingItems.items.length === 0) return;
+    if (!pendingItems) return;
+    const incomingServices = pendingItems.services || [];
+    if (pendingItems.items.length === 0 && incomingServices.length === 0 && !pendingItems.customer) {
+      return;
+    }
     setErrorMsg('');
-    setCart((prev) => {
-      const next = [...prev];
-      for (const incoming of pendingItems.items) {
-        if (isBatchExpired(incoming.batch.expiryDate) || incoming.batch.quantity <= 0) continue;
-        const idx = next.findIndex((c) => c.batch.id === incoming.batch.id);
-        if (idx >= 0) {
-          const mergedQty = Math.min(
-            incoming.batch.quantity,
-            next[idx].qty + incoming.qty
-          );
-          next[idx] = { ...next[idx], qty: mergedQty };
-        } else {
-          next.push({
-            batch: incoming.batch,
-            qty: Math.min(incoming.batch.quantity, Math.max(1, incoming.qty)),
-            freeQty: 0,
-            sellingPrice: incoming.batch.sellingPrice || incoming.batch.mrp,
-            itemDiscountPercent: 0,
-          });
+
+    if (pendingItems.items.length > 0 || incomingServices.length > 0) {
+      setCart((prev) => {
+        const next = [...prev];
+        for (const incoming of pendingItems.items) {
+          if (isBatchExpired(incoming.batch.expiryDate) || incoming.batch.quantity <= 0) continue;
+          const idx = next.findIndex((c) => c.batch.id === incoming.batch.id);
+          if (idx >= 0) {
+            const mergedQty = Math.min(
+              incoming.batch.quantity,
+              next[idx].qty + incoming.qty
+            );
+            next[idx] = { ...next[idx], qty: mergedQty };
+          } else {
+            next.push({
+              batch: incoming.batch,
+              qty: Math.min(incoming.batch.quantity, Math.max(1, incoming.qty)),
+              freeQty: 0,
+              sellingPrice: incoming.batch.sellingPrice || incoming.batch.mrp,
+              itemDiscountPercent: 0,
+            });
+          }
         }
+        for (const svc of incomingServices) {
+          const cleanName = svc.name.trim();
+          const cleanFee = round2(Math.max(0, Number(svc.fee) || 0));
+          if (!cleanName) continue;
+          const svcId = svc.id.startsWith('svc_') ? svc.id : `svc_${svc.id}`;
+          const existingIdx = next.findIndex((c) => c.batch.id === svcId);
+          if (existingIdx >= 0) {
+            next[existingIdx] = {
+              ...next[existingIdx],
+              qty: next[existingIdx].qty,
+              sellingPrice: cleanFee,
+              isService: true,
+              batch: {
+                ...next[existingIdx].batch,
+                productName: cleanName.slice(0, 120),
+                mrp: cleanFee,
+                sellingPrice: cleanFee,
+              },
+            };
+          } else {
+            const syntheticBatch: InventoryBatch = {
+              id: svcId,
+              shopId: shop?.id || '',
+              ownerId: shop?.ownerId || '',
+              memberUids: shop?.memberUids || [],
+              productId: svcId,
+              productName: cleanName.slice(0, 120),
+              category: svc.kind === 'pet_grooming' ? 'pet_accessories' : 'dog_cat',
+              batchNumber: svc.code.slice(0, 40),
+              expiryDate: '',
+              mrp: cleanFee,
+              purchaseRate: 0,
+              sellingPrice: cleanFee,
+              gstPercent: 0,
+              quantity: 999,
+              hsnCode: svc.kind === 'pet_grooming' ? '9997' : '9993',
+            };
+            next.push({
+              batch: syntheticBatch,
+              qty: 1,
+              freeQty: 0,
+              sellingPrice: cleanFee,
+              itemDiscountPercent: 0,
+              isService: true,
+            });
+          }
+        }
+        return next;
+      });
+    }
+
+    if (pendingItems.customer) {
+      const cust = pendingItems.customer;
+      const cleanMobile = (cust.mobile || '').replace(/\D/g, '').slice(-10);
+      const normName = (cust.name || '').trim().toLowerCase();
+      const matchedCustomer =
+        (cust.customerId && activeCustomers.find((c) => c.id === cust.customerId)) ||
+        (cleanMobile.length === 10 &&
+          activeCustomers.find((c) => (c.mobile || '').replace(/\D/g, '').slice(-10) === cleanMobile)) ||
+        (normName && activeCustomers.find((c) => c.name.trim().toLowerCase() === normName)) ||
+        null;
+
+      if (matchedCustomer) {
+        setSelectedCustomer(matchedCustomer);
+        setCustomerSearch('');
+        setWalkInName('');
+        setWalkInMobile('');
+        setWalkInVillage('');
+      } else {
+        setSelectedCustomer(null);
+        setCustomerSearch('');
+        setWalkInName(cust.name || '');
+        setWalkInMobile(cust.mobile || '');
+        setWalkInVillage(cust.villageTown || '');
       }
-      return next;
-    });
+    }
+
     setInfoMsg(pendingItems.sourceLabel);
+    setCatalogFilter('all');
     setActiveSalesTab('pos');
     posSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     onConsumePendingItems?.();
-  }, [pendingItems, onConsumePendingItems]);
+  }, [pendingItems, activeCustomers, onConsumePendingItems, shop?.id, shop?.ownerId, shop?.memberUids]);
 
   useEffect(() => {
     if (!initialCatalogFilter) return;
@@ -1531,14 +1597,16 @@ export function BillingView({
 
   const matchingConsultPresets = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
-    if (!q) return VET_CONSULTATION_PRESETS;
-    return VET_CONSULTATION_PRESETS.filter(
+    if (!q) return clinicFeePresets;
+    return clinicFeePresets.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
+        (p.nameTe && p.nameTe.toLowerCase().includes(q)) ||
         p.subtitle.toLowerCase().includes(q) ||
+        (p.subtitleTe && p.subtitleTe.toLowerCase().includes(q)) ||
         p.code.toLowerCase().includes(q)
     );
-  }, [productQuery]);
+  }, [productQuery, clinicFeePresets]);
 
   const matchingGroomingBookings = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
@@ -1681,7 +1749,9 @@ export function BillingView({
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-semibold text-slate-900 truncate">{preset.name}</span>
+                <span className="font-semibold text-slate-900 truncate">
+                  {getClinicFeePresetDisplayName(preset, lang)}
+                </span>
                 {inCartQty > 0 && (
                   <span className="text-[11px] font-bold text-teal-700 font-mono-num shrink-0">
                     ×{inCartQty}
@@ -1689,7 +1759,7 @@ export function BillingView({
                 )}
               </div>
               <p className="text-[11px] text-slate-500 truncate">
-                {preset.subtitle} · {preset.code} · GST 0%
+                {getClinicFeePresetDisplaySubtitle(preset, lang)} · {preset.code} · GST 0%
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -1710,7 +1780,7 @@ export function BillingView({
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg cursor-pointer transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add
+                {lang === 'te' ? 'జోడించు' : 'Add'}
               </button>
             </div>
           </div>
@@ -2999,7 +3069,25 @@ export function BillingView({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onInvoiceCreated(inv)}
+                              onClick={() =>
+                                onInspectInvoice
+                                  ? onInspectInvoice(inv, { format: 'thermal', autoPrint: true })
+                                  : onInvoiceCreated(inv)
+                              }
+                              title={`Print ${inv.invoiceNumber} as 80mm thermal receipt`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer transition-colors"
+                            >
+                              <Receipt className="w-3.5 h-3.5" />
+                              80mm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onInspectInvoice
+                                  ? onInspectInvoice(inv, { format: 'a4' })
+                                  : onInvoiceCreated(inv)
+                              }
+                              title={`View or print ${inv.invoiceNumber} (A4)`}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg cursor-pointer transition-colors"
                             >
                               <Printer className="w-3.5 h-3.5" />

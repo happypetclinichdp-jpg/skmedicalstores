@@ -23,10 +23,19 @@ import {
   RefreshCw,
   Save,
   Search,
+  ShoppingCart,
   Stethoscope,
   Trash2,
   X,
 } from 'lucide-react';
+import type { PendingBillingPayload } from './BillingView';
+import { buildPendingBillingFromRx } from '../utils/rxToBilling';
+import {
+  CLINIC_FEES_UPDATED_EVENT,
+  ClinicFeePreset,
+  getClinicFeePresetDisplayName,
+  loadClinicFeePresets,
+} from '../utils/clinicFeePresets';
 import { useShop } from '../context/ShopContext';
 import {
   deleteVetPrescription,
@@ -44,6 +53,11 @@ import {
   VetPrescriptionStatus,
 } from '../types';
 import { CustomerSelectOrNewField } from './CustomerSelectOrNewField';
+import {
+  AnimalPatientHistoryModal,
+  PatientHistoryTarget,
+  patientToHistoryTarget,
+} from './AnimalPatientHistoryModal';
 import { todayISO } from '../utils/calculations';
 import {
   AlteredStatus,
@@ -123,6 +137,7 @@ interface VetPrescriptionGeneratorTabProps {
   onBackToCareList?: () => void;
   onConsumeInitialSubView?: () => void;
   onClearPreselected?: () => void;
+  onSendToBilling?: (payload: PendingBillingPayload) => void;
 }
 
 function addDaysISO(baseISO: string, days: number): string {
@@ -192,6 +207,7 @@ export function VetPrescriptionGeneratorTab({
   onBackToCareList,
   onConsumeInitialSubView,
   onClearPreselected,
+  onSendToBilling,
 }: VetPrescriptionGeneratorTabProps) {
   const {
     shop,
@@ -209,9 +225,67 @@ export function VetPrescriptionGeneratorTab({
     initialSubView === 'history' ? 'history' : 'builder'
   );
   const [mobileView, setMobileView] = useState<'edit' | 'preview'>('edit');
+  const [clinicFeePresets, setClinicFeePresets] = useState<ClinicFeePreset[]>(() =>
+    loadClinicFeePresets(shop?.id)
+  );
+  const [selectedFeePresetId, setSelectedFeePresetId] = useState<string>(
+    () => loadClinicFeePresets(shop?.id)[0]?.id || 'none'
+  );
+
+  useEffect(() => {
+    const syncPresets = () => {
+      const next = loadClinicFeePresets(shop?.id);
+      setClinicFeePresets(next);
+      setSelectedFeePresetId((prev) =>
+        prev === 'none' || next.some((p) => p.id === prev) ? prev : next[0]?.id || 'none'
+      );
+    };
+    syncPresets();
+    window.addEventListener(CLINIC_FEES_UPDATED_EVENT, syncPresets);
+    return () => window.removeEventListener(CLINIC_FEES_UPDATED_EVENT, syncPresets);
+  }, [shop?.id]);
+
+  const activeFeePreset = useMemo(
+    () =>
+      selectedFeePresetId === 'none'
+        ? null
+        : clinicFeePresets.find((p) => p.id === selectedFeePresetId) || null,
+    [clinicFeePresets, selectedFeePresetId]
+  );
+
   const [showDoseCalculatorModal, setShowDoseCalculatorModal] = useState(
     initialSubView === 'calculator'
   );
+  const [historyTarget, setHistoryTarget] = useState<PatientHistoryTarget | null>(null);
+
+  const openHistoryForRx = (rx: VetPrescription) => {
+    const matched = animalPatients.find((p) => {
+      if (rx.patientId && p.id === rx.patientId) return true;
+      const sameName = p.animalName.trim().toLowerCase() === rx.patientName.trim().toLowerCase();
+      const sameOwner =
+        (rx.customerId && p.customerId && p.customerId === rx.customerId) ||
+        p.ownerName.trim().toLowerCase() === rx.ownerName.trim().toLowerCase();
+      return sameName && sameOwner;
+    });
+    if (matched) {
+      setHistoryTarget(patientToHistoryTarget(matched));
+    } else {
+      setHistoryTarget({
+        id: rx.patientId,
+        animalName: rx.patientName,
+        species: rx.species,
+        breed: rx.breed,
+        sex: rx.sex,
+        ageText: rx.ageText,
+        weightKg: rx.weightKg,
+        tagOrMicrochip: rx.tagOrMicrochip,
+        customerId: rx.customerId,
+        ownerName: rx.ownerName,
+        ownerMobile: rx.ownerMobile,
+        villageTown: rx.villageTown,
+      });
+    }
+  };
 
   const [letterheadMode, setLetterheadMode] = useState<LetterheadMode>('full');
   const [letterheadTheme, setLetterheadTheme] = useState<LetterheadTheme>('navy');
@@ -733,6 +807,40 @@ export function VetPrescriptionGeneratorTab({
     setTemplateName('');
   };
 
+  const handleSendCurrentToBilling = () => {
+    if (!onSendToBilling) return;
+    const payload = buildPendingBillingFromRx({
+      rxCode: editingRxCode || undefined,
+      patientName,
+      customerId: selectedCustomerId || undefined,
+      ownerName,
+      ownerMobile,
+      villageTown,
+      items,
+      products,
+      batches,
+      consultationFeePreset: activeFeePreset,
+    });
+    onSendToBilling(payload);
+  };
+
+  const handleSendSavedRxToBilling = (rx: VetPrescription) => {
+    if (!onSendToBilling) return;
+    const payload = buildPendingBillingFromRx({
+      rxCode: rx.rxCode,
+      patientName: rx.patientName,
+      customerId: rx.customerId,
+      ownerName: rx.ownerName,
+      ownerMobile: rx.ownerMobile,
+      villageTown: rx.villageTown,
+      items: rx.items,
+      products,
+      batches,
+      consultationFeePreset: activeFeePreset,
+    });
+    onSendToBilling(payload);
+  };
+
   const handleLoadPrescription = (rx: VetPrescription, mode: 'edit' | 'duplicate' | 'print') => {
     setActiveSubView('builder');
     if (mode === 'print') {
@@ -1058,17 +1166,17 @@ export function VetPrescriptionGeneratorTab({
                 }`}
               >
                 <Edit3 className="w-3 h-3" />
-                Edit
+                {lang === 'te' ? 'సవరించు' : 'Edit'}
               </button>
               <button
                 type="button"
                 onClick={() => setMobileView('preview')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
                   mobileView === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
                 }`}
               >
                 <Eye className="w-3 h-3" />
-                Preview
+                {lang === 'te' ? 'ప్రివ్యూ' : 'Preview'}
               </button>
             </div>
 
@@ -1076,33 +1184,76 @@ export function VetPrescriptionGeneratorTab({
               <button
                 type="button"
                 onClick={handleResetBlank}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New
+                {lang === 'te' ? 'కొత్తది' : 'New'}
               </button>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSavePrescription(false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {saving ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}
-                {editingRxId ? 'Update' : 'Save'}
+                {editingRxId
+                  ? lang === 'te'
+                    ? 'అప్‌డేట్'
+                    : 'Update'
+                  : lang === 'te'
+                    ? 'సేవ్'
+                    : 'Save'}
               </button>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSavePrescription(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Save &amp; Print
+                {lang === 'te' ? 'సేవ్ & ప్రింట్' : 'Save & Print'}
               </button>
+              {onSendToBilling && (
+                <div className="inline-flex items-center gap-1.5 w-full sm:w-auto">
+                  <select
+                    value={selectedFeePresetId}
+                    onChange={(e) => setSelectedFeePresetId(e.target.value)}
+                    aria-label={lang === 'te' ? 'కన్సల్టేషన్ ఫీజు' : 'Consultation fee to include'}
+                    className="min-w-0 flex-1 sm:flex-initial max-w-[190px] px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-800 bg-sky-50 border border-sky-200 rounded-xl focus:outline-none focus:border-sky-500 cursor-pointer"
+                  >
+                    {clinicFeePresets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {getClinicFeePresetDisplayName(preset, lang)} (₹{preset.fee})
+                      </option>
+                    ))}
+                    <option value="none">
+                      {lang === 'te' ? 'ఫీజు వద్దు (మందులు మాత్రమే)' : 'No fee (meds only)'}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={
+                      !items.some((it) => it.medicineName.trim()) &&
+                      !ownerName.trim() &&
+                      !activeFeePreset
+                    }
+                    onClick={handleSendCurrentToBilling}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-50 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    title={
+                      lang === 'te'
+                        ? 'ఫీజు & మందులను బిల్లింగ్ కార్ట్‌లోకి పంపండి'
+                        : 'Add consultation fee and matched medicines to Billing cart'
+                    }
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    {lang === 'te' ? 'బిల్లింగ్‌కు పంపండి' : 'Send to Billing'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -1113,10 +1264,10 @@ export function VetPrescriptionGeneratorTab({
               setActiveSubView('builder');
               setMobileView('edit');
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-auto"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
-            New Rx
+            {lang === 'te' ? 'కొత్త Rx' : 'New Rx'}
           </button>
         )}
       </div>
@@ -2370,10 +2521,10 @@ export function VetPrescriptionGeneratorTab({
                 <div className="inline-flex p-0.5 bg-slate-100 border border-slate-200/80 rounded-lg">
                   {(
                     [
-                      { id: 'all', label: 'All' },
-                      { id: 'active', label: 'Active' },
-                      { id: 'dispensed', label: 'Dispensed' },
-                      { id: 'cancelled', label: 'Cancelled' },
+                      { id: 'all', label: lang === 'te' ? 'అన్నీ' : 'All' },
+                      { id: 'active', label: lang === 'te' ? 'సక్రియం' : 'Active' },
+                      { id: 'dispensed', label: lang === 'te' ? 'అందించినవి' : 'Dispensed' },
+                      { id: 'cancelled', label: lang === 'te' ? 'రద్దు' : 'Cancelled' },
                     ] as const
                   ).map((st) => (
                     <button
@@ -2398,13 +2549,32 @@ export function VetPrescriptionGeneratorTab({
                   }
                   className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
                 >
-                  <option value="all">All Species</option>
+                  <option value="all">{lang === 'te' ? 'అన్ని జాతులు' : 'All Species'}</option>
                   {SPECIES_OPTIONS.map((sp) => (
                     <option key={sp} value={sp}>
                       {sp}
                     </option>
                   ))}
                 </select>
+
+                {onSendToBilling && (
+                  <select
+                    value={selectedFeePresetId}
+                    onChange={(e) => setSelectedFeePresetId(e.target.value)}
+                    aria-label={lang === 'te' ? 'బిల్లింగ్ ఫీజు' : 'Consultation fee for billing'}
+                    className="px-2.5 py-1.5 text-xs font-medium text-sky-900 bg-sky-50 border border-sky-200 rounded-lg cursor-pointer max-w-[210px]"
+                  >
+                    {clinicFeePresets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {lang === 'te' ? 'ఫీజు: ' : 'Fee: '}
+                        {getClinicFeePresetDisplayName(preset, lang)} (₹{preset.fee})
+                      </option>
+                    ))}
+                    <option value="none">
+                      {lang === 'te' ? 'ఫీజు వద్దు (మందులు మాత్రమే)' : 'No fee (meds only)'}
+                    </option>
+                  </select>
+                )}
               </div>
 
               <div className="relative w-full lg:w-72">
@@ -2413,8 +2583,12 @@ export function VetPrescriptionGeneratorTab({
                   type="text"
                   value={historySearch}
                   onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Search Rx code, patient, owner, drug..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
+                  placeholder={
+                    lang === 'te'
+                      ? 'Rx కోడ్, జంతువు, యజమాని, మందు...'
+                      : 'Search Rx code, patient, owner, drug...'
+                  }
+                  className="w-full pl-8 pr-3 py-2 sm:py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
                 />
               </div>
             </div>
@@ -2447,9 +2621,13 @@ export function VetPrescriptionGeneratorTab({
                     <div key={rx.id} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-semibold text-xs text-slate-900 truncate">
+                          <button
+                            type="button"
+                            onClick={() => openHistoryForRx(rx)}
+                            className="font-semibold text-xs text-slate-900 hover:text-sky-700 hover:underline truncate text-left cursor-pointer"
+                          >
                             {rx.patientName} · <span className="font-normal text-slate-600">{rx.species}</span>
-                          </p>
+                          </button>
                           <p className="text-[11px] text-slate-500 truncate mt-0.5">
                             {rx.ownerName}
                             {rx.ownerMobile ? ` · ${rx.ownerMobile}` : ''}
@@ -2487,19 +2665,37 @@ export function VetPrescriptionGeneratorTab({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleLoadPrescription(rx, 'print')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                            onClick={() => openHistoryForRx(rx)}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 text-[11px] font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer"
                           >
-                            <Printer className="w-3 h-3" />
-                            Print
+                            <History className="w-3 h-3" />
+                            {lang === 'te' ? 'చరిత్ర' : 'History'}
                           </button>
                           <button
                             type="button"
+                            onClick={() => handleLoadPrescription(rx, 'print')}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 text-[11px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3" />
+                            {lang === 'te' ? 'ప్రింట్' : 'Print'}
+                          </button>
+                          {onSendToBilling && rx.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => handleSendSavedRxToBilling(rx)}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg cursor-pointer"
+                            >
+                              <ShoppingCart className="w-3 h-3" />
+                              {lang === 'te' ? 'బిల్' : 'Bill'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
                             onClick={() => handleLoadPrescription(rx, 'edit')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
                           >
                             <Edit3 className="w-3 h-3" />
-                            Edit
+                            {lang === 'te' ? 'మార్చు' : 'Edit'}
                           </button>
                           <a
                             href={buildDigitalRxWhatsAppUrl(rx, shop)}
@@ -2581,7 +2777,13 @@ export function VetPrescriptionGeneratorTab({
                             </p>
                           </td>
                           <td className="py-3 px-4">
-                            <p className="font-semibold text-slate-900">{rx.patientName}</p>
+                            <button
+                              type="button"
+                              onClick={() => openHistoryForRx(rx)}
+                              className="font-semibold text-slate-900 hover:text-sky-700 hover:underline text-left cursor-pointer"
+                            >
+                              {rx.patientName}
+                            </button>
                             <p className="text-[11px] text-slate-500">
                               {rx.species}
                               {rx.breed ? ` · ${rx.breed}` : ''}
@@ -2628,13 +2830,37 @@ export function VetPrescriptionGeneratorTab({
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
+                                onClick={() => openHistoryForRx(rx)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer"
+                                title="View full patient history"
+                              >
+                                <History className="w-3 h-3" />
+                                History
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleLoadPrescription(rx, 'print')}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                                title="Print clinic letterhead"
+                                title={lang === 'te' ? 'ప్రింట్ ప్రిస్క్రిప్షన్' : 'Print clinic letterhead'}
                               >
                                 <Printer className="w-3.5 h-3.5" />
-                                Print
+                                {lang === 'te' ? 'ప్రింట్' : 'Print'}
                               </button>
+                              {onSendToBilling && rx.status !== 'cancelled' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendSavedRxToBilling(rx)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg cursor-pointer"
+                                  title={
+                                    lang === 'te'
+                                      ? 'ఫీజు & మందులను బిల్లింగ్ కార్ట్‌లోకి పంపండి'
+                                      : 'Add consultation fee and matched medicines to Billing cart'
+                                  }
+                                >
+                                  <ShoppingCart className="w-3 h-3" />
+                                  {lang === 'te' ? 'బిల్' : 'Bill'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleLoadPrescription(rx, 'edit')}
@@ -2750,6 +2976,13 @@ export function VetPrescriptionGeneratorTab({
             </div>
           </div>
         </div>
+      )}
+      {historyTarget && (
+        <AnimalPatientHistoryModal
+          target={historyTarget}
+          initialTab="treatments"
+          onClose={() => setHistoryTarget(null)}
+        />
       )}
     </div>
   );

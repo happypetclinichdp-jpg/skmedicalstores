@@ -335,11 +335,11 @@ export function FinancialTimelineControl({
   lang,
 }: ControlProps) {
   return (
-    <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
+    <div className="flex flex-col items-start sm:items-end gap-2 w-full sm:w-auto max-w-full shrink-0">
       <div
         role="group"
         aria-label={lang === 'te' ? 'కాల వ్యవధి' : 'Timeline'}
-        className="inline-flex items-center gap-0.5 bg-sky-50/90 border border-sky-200 rounded-xl p-1 overflow-x-auto max-w-full"
+        className="inline-flex items-center gap-0.5 bg-sky-50/90 border-2 border-sky-400 rounded-xl p-1 overflow-x-auto max-w-full no-scrollbar"
       >
         {TIMELINE_OPTIONS.map((opt) => {
           const active = value === opt.id;
@@ -349,7 +349,7 @@ export function FinancialTimelineControl({
               type="button"
               onClick={() => onChange(opt.id)}
               aria-pressed={active}
-              className={`px-3 py-1.5 rounded-lg text-[13px] font-semibold font-mono-num whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+              className={`px-2 sm:px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] font-semibold font-mono-num whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                 active
                   ? 'bg-sky-600 text-white shadow-xs'
                   : 'text-sky-900/80 hover:text-sky-900 hover:bg-white/85'

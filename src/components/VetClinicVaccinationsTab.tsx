@@ -9,6 +9,7 @@ import {
   Search,
   Share2,
   Syringe,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import {
   PatientHistoryTarget,
   patientToHistoryTarget,
 } from './AnimalPatientHistoryModal';
+import { VaccinationReminderStickerModal } from './VaccinationReminderStickerModal';
 
 const VACCINE_PRESETS = [
   { name: 'FMD (Foot & Mouth Disease)', type: 'vaccination' as const, dose: '2 ml Deep IM', intervalDays: 180 },
@@ -75,6 +77,11 @@ export function VetClinicVaccinationsTab({
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<ClinicVaccination | null>(null);
   const [historyTarget, setHistoryTarget] = useState<PatientHistoryTarget | null>(null);
+  const [stickerModal, setStickerModal] = useState<{
+    target: PatientHistoryTarget;
+    recordId: string;
+    patientRecords: ClinicVaccination[];
+  } | null>(null);
 
   // Form state
   const [recordType, setRecordType] = useState<VaccinationRecordType>('vaccination');
@@ -342,7 +349,7 @@ export function VetClinicVaccinationsTab({
       : `https://wa.me/?text=${encodeURIComponent(text)}`;
   };
 
-  const openHistoryFor = (rec: ClinicVaccination) => {
+  const resolveHistoryTarget = (rec: ClinicVaccination): PatientHistoryTarget => {
     const matched = animalPatients.find((p) => {
       if (rec.patientId && p.id === rec.patientId) return true;
       const sameName = p.animalName.trim().toLowerCase() === rec.patientName.trim().toLowerCase();
@@ -351,19 +358,41 @@ export function VetClinicVaccinationsTab({
         p.ownerName.trim().toLowerCase() === rec.ownerName.trim().toLowerCase();
       return sameName && sameOwner;
     });
-    if (matched) {
-      setHistoryTarget(patientToHistoryTarget(matched));
-    } else {
-      setHistoryTarget({
-        id: rec.patientId,
-        animalName: rec.patientName,
-        species: rec.species,
-        customerId: rec.customerId,
-        ownerName: rec.ownerName,
-        ownerMobile: rec.ownerMobile,
-        villageTown: rec.villageTown,
-      });
-    }
+    if (matched) return patientToHistoryTarget(matched);
+    return {
+      id: rec.patientId,
+      animalName: rec.patientName,
+      species: rec.species,
+      customerId: rec.customerId,
+      ownerName: rec.ownerName,
+      ownerMobile: rec.ownerMobile,
+      villageTown: rec.villageTown,
+    };
+  };
+
+  const openHistoryFor = (rec: ClinicVaccination) => {
+    setHistoryTarget(resolveHistoryTarget(rec));
+  };
+
+  const openStickerFor = (rec: ClinicVaccination) => {
+    const target = resolveHistoryTarget(rec);
+    const normAnimal = rec.patientName.trim().toLowerCase();
+    const normOwner = rec.ownerName.trim().toLowerCase();
+    const patientRecords = clinicVaccinations
+      .filter((v) => {
+        if (rec.patientId && v.patientId && v.patientId === rec.patientId) return true;
+        const sameName = Boolean(normAnimal) && v.patientName.trim().toLowerCase() === normAnimal;
+        const sameOwner =
+          Boolean(rec.customerId && v.customerId && v.customerId === rec.customerId) ||
+          (Boolean(normOwner) && v.ownerName.trim().toLowerCase() === normOwner);
+        return sameName && sameOwner;
+      })
+      .sort((a, b) => (b.administeredDate || '').localeCompare(a.administeredDate || ''));
+    setStickerModal({
+      target,
+      recordId: rec.id,
+      patientRecords,
+    });
   };
 
   if (!shop || !operator) return null;
@@ -622,30 +651,51 @@ export function VetClinicVaccinationsTab({
                           <button
                             type="button"
                             onClick={() => openHistoryFor(rec)}
-                            title="View Full Vaccination & Treatment History"
+                            title={
+                              lang === 'te'
+                                ? 'పూర్తి వ్యాక్సినేషన్ & చికిత్స చరిత్ర'
+                                : 'View Full Vaccination & Treatment History'
+                            }
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors cursor-pointer"
                           >
                             <History className="w-3 h-3" />
-                            History
+                            {lang === 'te' ? 'చరిత్ర' : 'History'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openStickerFor(rec)}
+                            title={
+                              lang === 'te'
+                                ? 'అపాయింట్‌మెంట్ రిమైండర్ స్టికర్ ప్రింట్'
+                                : 'Print Adhesive Vaccination Reminder Sticker'
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 transition-colors cursor-pointer"
+                          >
+                            <Tag className="w-3 h-3" />
+                            {lang === 'te' ? 'స్టికర్' : 'Sticker'}
                           </button>
                           <button
                             type="button"
                             onClick={() => openBoosterFrom(rec)}
-                            title="Log Next Booster Dose"
+                            title={lang === 'te' ? 'తదుపరి బూస్టర్ డోస్' : 'Log Next Booster Dose'}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 transition-colors cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3 text-slate-600" />
-                            Booster
+                            {lang === 'te' ? 'బూస్టర్' : 'Booster'}
                           </button>
                           <a
                             href={buildWhatsAppReminderUrl(rec)}
                             target="_blank"
                             rel="noreferrer"
-                            title="Send WhatsApp Booster Reminder"
+                            title={
+                              lang === 'te'
+                                ? 'WhatsApp రిమైండర్ పంపండి'
+                                : 'Send WhatsApp Booster Reminder'
+                            }
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors"
                           >
                             <Share2 className="w-3 h-3" />
-                            Remind
+                            {lang === 'te' ? 'రిమైండ్' : 'Remind'}
                           </a>
                           <div className="inline-flex items-center gap-0.5 pl-1 ml-0.5 border-l border-slate-200">
                             <button
@@ -969,6 +1019,17 @@ export function VetClinicVaccinationsTab({
           target={historyTarget}
           initialTab="vaccinations"
           onClose={() => setHistoryTarget(null)}
+        />
+      )}
+      {stickerModal && (
+        <VaccinationReminderStickerModal
+          open
+          lang={lang}
+          shop={shop}
+          target={stickerModal.target}
+          vaccinations={stickerModal.patientRecords}
+          initialRecordId={stickerModal.recordId}
+          onClose={() => setStickerModal(null)}
         />
       )}
     </div>

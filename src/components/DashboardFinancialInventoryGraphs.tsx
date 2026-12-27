@@ -72,6 +72,8 @@ interface Props {
   customTo?: string;
   onRangeChange?: (next: TimeRange) => void;
   embeddedInPanel?: boolean;
+  hideKpiStrip?: boolean;
+  overviewLayout?: 'both' | 'sales_profit' | 'stock_value';
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -120,6 +122,8 @@ export function DashboardFinancialInventoryGraphs({
   customTo: controlledCustomTo,
   onRangeChange,
   embeddedInPanel = false,
+  hideKpiStrip = false,
+  overviewLayout = 'both',
 }: Props) {
   const [internalRange, setInternalRange] = useState<TimeRange>('30d');
   const [internalCustomFrom, setInternalCustomFrom] = useState<string>(defaultCustomFromISO);
@@ -499,6 +503,7 @@ export function DashboardFinancialInventoryGraphs({
       )}
 
       {/* Executive 4-Column Metric Strip (Hairline Divided, Zero Loud Gradients) */}
+      {!hideKpiStrip && (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200/80 border border-slate-200/90 rounded-xl overflow-hidden">
         {/* Metric 1: Billed Sales */}
         <div className="bg-white p-4 sm:p-5 flex flex-col justify-between">
@@ -594,14 +599,26 @@ export function DashboardFinancialInventoryGraphs({
           </div>
         </div>
       </div>
+      )}
 
       {/* ===================================================================== */}
       {/* VIEW 1: OVERVIEW (Balanced 2-Chart Side-by-Side Row)                  */}
       {/* ===================================================================== */}
       {activeView === 'overview' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          {/* Primary Chart: Sales, Purchases & Profit Trend (7 cols) */}
-          <div className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col">
+        <div
+          className={
+            overviewLayout === 'both'
+              ? 'grid grid-cols-1 xl:grid-cols-12 gap-5'
+              : 'w-full'
+          }
+        >
+          {/* Primary Chart: Sales, Purchases & Profit Trend (7 cols or full-width) */}
+          {(overviewLayout === 'both' || overviewLayout === 'sales_profit') && (
+          <div
+            className={`${
+              overviewLayout === 'both' ? 'xl:col-span-7 ' : ''
+            }bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col`}
+          >
             <div className="flex items-start justify-between gap-3 mb-4">
               <div>
                 <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
@@ -786,9 +803,15 @@ export function DashboardFinancialInventoryGraphs({
               </div>
             )}
           </div>
+          )}
 
-          {/* Secondary Chart: Stock Valuation by Category (5 cols) */}
-          <div className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col">
+          {/* Secondary Chart: Stock Valuation by Category (5 cols or full-width) */}
+          {(overviewLayout === 'both' || overviewLayout === 'stock_value') && (
+          <div
+            className={`${
+              overviewLayout === 'both' ? 'xl:col-span-5 ' : ''
+            }bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col`}
+          >
             <div className="flex items-start justify-between gap-3 mb-4">
               <div>
                 <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
@@ -911,6 +934,7 @@ export function DashboardFinancialInventoryGraphs({
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 

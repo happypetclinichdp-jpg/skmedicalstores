@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   DatabaseBackup,
   History,
+  IndianRupee,
   Lock,
   MapPin,
   Navigation,
@@ -17,6 +18,7 @@ import { t } from '../i18n/translations';
 import { updateShopProfile } from '../services/shopService';
 import { AuditView } from './AuditView';
 import { BackupView } from './BackupView';
+import { ClinicFeePresetsPanel } from './ClinicFeePresetsPanel';
 import { EmployeesView } from './EmployeesView';
 import { ShopLocationMapPanel } from './ShopLocationMapPanel';
 import { ShopSecurityPanel } from './ShopSecurityPanel';
@@ -25,7 +27,7 @@ const DEFAULT_LOGO_PATH = '/src/assets/images/sk_vet_logo_1795198075347.jpg';
 
 export type AdminSectionTab = 'settings' | 'employees' | 'audit' | 'backup';
 
-export type ShopProfileSubTab = 'shop_info' | 'shop_address' | 'security';
+export type ShopProfileSubTab = 'shop_info' | 'shop_address' | 'clinic_fees' | 'security';
 
 interface Props {
   initialTab?: AdminSectionTab | null;
@@ -225,6 +227,11 @@ export function AdminView({
       id: 'shop_address',
       label: lang === 'te' ? 'షాప్ చిరునామా' : 'Shop Address',
       icon: MapPin,
+    },
+    {
+      id: 'clinic_fees',
+      label: lang === 'te' ? 'క్లినిక్ ఫీజులు' : 'Clinic Fees',
+      icon: IndianRupee,
     },
     {
       id: 'security',
@@ -606,7 +613,10 @@ export function AdminView({
             </div>
           )}
 
-          {/* SUB-TAB 3: SECURITY */}
+          {/* SUB-TAB 3: CLINIC FEES */}
+          {profileSubTab === 'clinic_fees' && <ClinicFeePresetsPanel />}
+
+          {/* SUB-TAB 4: SECURITY */}
           {profileSubTab === 'security' && <ShopSecurityPanel />}
         </div>
       )}

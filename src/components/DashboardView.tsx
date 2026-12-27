@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   BarChart3,
+  Calculator,
   Clock,
   Database,
+  FileText,
   LayoutGrid,
   Printer,
+  Receipt,
   Scissors,
   Stethoscope,
   Syringe,
@@ -29,8 +33,18 @@ import {
 import {
   seedVeterinarySampleData,
 } from '../services/shopService';
-import { MergedProfitLossPanel } from './MergedProfitLossPanel';
+import { DashboardFinancialInventoryGraphs } from './DashboardFinancialInventoryGraphs';
+import { MonthlyGstReportsPanel } from './MonthlyGstReportsPanel';
+import { ProfitLossView } from './ProfitLossView';
 import { SalesReportsView } from './SalesReportsView';
+import { DashboardWeeklyRevenueChart } from './DashboardWeeklyRevenueChart';
+import {
+  defaultCustomFromISO,
+  FinancialTimeline,
+  FinancialTimelineControl,
+  getTimelineDisplayLabel,
+  resolveTimelineDates,
+} from './FinancialTimelineControl';
 import { InventoryFilterPayload } from './InventoryView';
 import {
   computeDueVaccinationQueue,
@@ -61,7 +75,8 @@ interface DashboardReminderItem {
 export type DashboardSectionTab =
   | 'overview'
   | 'sales_reports'
-  | 'profit_loss';
+  | 'profit_loss'
+  | 'income_statement';
 
 interface Props {
   onNavigate: (tab: AppTab) => void;
@@ -88,7 +103,9 @@ export function DashboardView({
     batches,
     customers,
     sales,
+    salesReturns,
     purchases,
+    expenses,
     consultations,
     vetPrescriptions,
     petGroomings,
@@ -100,6 +117,10 @@ export function DashboardView({
   const [seeding, setSeeding] = useState(false);
   const [seedMsg, setSeedMsg] = useState('');
   const [dashSection, setDashSection] = useState<DashboardSectionTab>(initialSection || 'overview');
+  const [financeTab, setFinanceTab] = useState<'summary' | 'pnl' | 'sales' | 'gst'>('summary');
+  const [timeline, setTimeline] = useState<FinancialTimeline>('1d');
+  const [customFrom, setCustomFrom] = useState<string>(() => defaultCustomFromISO());
+  const [customTo, setCustomTo] = useState<string>(() => todayISO());
 
   useEffect(() => {
     if (initialSection) {
@@ -117,7 +138,8 @@ export function DashboardView({
   const activeStaffType = resolveStaffType(operator?.role, operator?.staffType);
 
   const activeDashSection: DashboardSectionTab =
-    !isAdmin && dashSection === 'profit_loss'
+    !isAdmin &&
+    (dashSection === 'profit_loss' || dashSection === 'income_statement')
       ? 'overview'
       : isAdmin && dashSection === 'sales_reports'
         ? 'profit_loss'
@@ -126,15 +148,61 @@ export function DashboardView({
           : dashSection;
 
   const today = todayISO();
+  const dateBounds = useMemo(
+    () => resolveTimelineDates(timeline, customFrom, customTo, today),
+    [timeline, customFrom, customTo, today]
+  );
 
   const metrics = useMemo(() => {
-    const todaySalesList = sales.filter((s) => s.invoiceDate.slice(0, 10) === today);
-    const todaySalesTotal = todaySalesList.reduce((acc, s) => acc + s.grandTotal, 0);
+    const inRange = (raw?: string) => {
+      const iso = (raw || '').slice(0, 10);
+      return Boolean(iso && iso >= dateBounds.startISO && iso <= dateBounds.endISO);
+    };
 
-    const todayPurchasesList = purchases.filter(
-      (p) => p.entryDate.slice(0, 10) === today || p.invoiceDate.slice(0, 10) === today
+    const periodSalesList = sales.filter((s) => inRange(s.invoiceDate));
+    const periodSalesTotal = periodSalesList.reduce((acc, s) => acc + s.grandTotal, 0);
+
+    const periodPurchasesList = purchases.filter(
+      (p) => inRange(p.entryDate) || inRange(p.invoiceDate)
     );
-    const todayPurchasesTotal = todayPurchasesList.reduce((acc, p) => acc + p.grandTotal, 0);
+    const periodPurchasesTotal = periodPurchasesList.reduce((acc, p) => acc + p.grandTotal, 0);
+
+    const periodSalesReturnsList = salesReturns.filter((r) => inRange(r.returnDate));
+    const periodExpensesList = expenses.filter((e) => inRange(e.date));
+
+    const periodGrossNetSales = periodSalesList.reduce((acc, s) => acc + (s.taxableTotal || 0), 0);
+    const periodReturnTaxable = periodSalesReturnsList.reduce(
+      (acc, r) => acc + (r.taxableReturn || 0),
+      0
+    );
+    const periodNetSales = round2(Math.max(0, periodGrossNetSales - periodReturnTaxable));
+
+    const periodGrossCogs = periodSalesList.reduce((acc, s) => acc + (s.totalCogs || 0), 0);
+    const periodReturnCogs = periodSalesReturnsList.reduce(
+      (acc, r) => acc + (r.cogsReversed || 0),
+      0
+    );
+    const periodCogs = round2(Math.max(0, periodGrossCogs - periodReturnCogs));
+
+    const periodGrossProfit = round2(periodNetSales - periodCogs);
+    let periodExpenses = 0;
+    let periodOtherIncome = 0;
+    for (const e of periodExpensesList) {
+      if (e.entryType === 'expense') {
+        periodExpenses = round2(periodExpenses + (e.amount || 0));
+      } else {
+        periodOtherIncome = round2(periodOtherIncome + (e.amount || 0));
+      }
+    }
+    const periodNetProfit = round2(periodGrossProfit - periodExpenses + periodOtherIncome);
+    const netMarginPct = periodNetSales > 0 ? round2((periodNetProfit / periodNetSales) * 100) : 0;
+
+    const periodOutputGst = round2(
+      periodSalesList.reduce((acc, s) => acc + (s.totalCgst || 0) + (s.totalSgst || 0), 0)
+    );
+    const periodInputGst = round2(
+      periodPurchasesList.reduce((acc, p) => acc + (p.totalCgst || 0) + (p.totalSgst || 0), 0)
+    );
 
     const activeCustomers = customers.filter((c) => c.status === 'active');
     const outstandingTotal = activeCustomers.reduce((acc, c) => acc + (c.outstandingBalance || 0), 0);
@@ -320,20 +388,26 @@ export function DashboardView({
     const overdueGroomingCount = groomingReminderItems.filter((i) => i.isOverdue).length;
     const todayGroomingDueCount = groomingReminderItems.filter((i) => i.isToday).length;
 
-    const todayConsultationsCount = consultations.filter((c) => c.scheduledDate === today).length;
+    const periodConsultationsCount = consultations.filter((c) => inRange(c.scheduledDate)).length;
     const activeConsultationsCount = consultations.filter(
       (c) => c.status === 'scheduled' || c.status === 'in_progress'
     ).length;
 
-    const todayGroomingCount = petGroomings.filter((g) => g.scheduledDate === today).length;
+    const periodGroomingCount = petGroomings.filter((g) => inRange(g.scheduledDate)).length;
     const activeGroomingCount = petGroomings.filter(
       (g) => g.status !== 'completed' && g.status !== 'cancelled'
     ).length;
 
     return {
-      todaySalesTotal: round2(todaySalesTotal),
-      todaySalesCount: todaySalesList.length,
-      todayPurchasesTotal: round2(todayPurchasesTotal),
+      todaySalesTotal: round2(periodSalesTotal),
+      todaySalesCount: periodSalesList.length,
+      todayPurchasesTotal: round2(periodPurchasesTotal),
+      todayPurchasesCount: periodPurchasesList.length,
+      todayProfitTotal: periodNetProfit,
+      todayGrossProfit: periodGrossProfit,
+      netMarginPct,
+      periodOutputGst,
+      periodInputGst,
       totalCustomers: activeCustomers.length,
       totalProducts: products.length,
       stockValueCost: round2(stockValueCost),
@@ -353,14 +427,16 @@ export function DashboardView({
       dueGroomingCount: groomingReminderItems.length,
       overdueGroomingCount,
       todayGroomingDueCount,
-      todayConsultationsCount,
+      todayConsultationsCount: periodConsultationsCount,
       activeConsultationsCount,
-      todayGroomingCount,
+      todayGroomingCount: periodGroomingCount,
       activeGroomingCount,
     };
   }, [
     sales,
+    salesReturns,
     purchases,
+    expenses,
     customers,
     batches,
     products,
@@ -371,6 +447,8 @@ export function DashboardView({
     vaccinationReminderLogs,
     vaccinationReminderSettings,
     today,
+    dateBounds.startISO,
+    dateBounds.endISO,
     lang,
   ]);
 
@@ -388,7 +466,7 @@ export function DashboardView({
     }
   };
 
-  // Build clean role-scoped primary KPI cells (max 4 in one unified strip)
+  // Build clean role-scoped primary KPI cells (max 5 in one unified strip)
   const primaryKpis = useMemo(() => {
     const items: Array<{
       id: string;
@@ -399,24 +477,66 @@ export function DashboardView({
       onClick?: () => void;
     }> = [];
 
+    const isSingleToday = timeline === '1d';
+    const rangeTag = getTimelineDisplayLabel(timeline, lang);
+
     if (canSales || canReports) {
+      const canOpenMergedReport = isAdmin || canReports;
       items.push({
         id: 'today_sales',
-        label: t(lang, 'todaySales'),
+        label: isSingleToday ? t(lang, 'todaySales') : lang === 'te' ? 'అమ్మకాలు' : 'Sales',
         value: formatCurrency(metrics.todaySalesTotal),
-        sub: `${metrics.todaySalesCount} ${metrics.todaySalesCount === 1 ? 'bill' : 'bills'} today`,
+        sub: canOpenMergedReport
+          ? isSingleToday
+            ? `${metrics.todaySalesCount} ${metrics.todaySalesCount === 1 ? 'bill' : 'bills'} · ${lang === 'te' ? 'రిపోర్ట్' : 'Report'}`
+            : `${metrics.todaySalesCount} ${metrics.todaySalesCount === 1 ? 'bill' : 'bills'} · ${rangeTag} · ${lang === 'te' ? 'రిపోర్ట్' : 'Report'}`
+          : isSingleToday
+            ? `${metrics.todaySalesCount} ${metrics.todaySalesCount === 1 ? 'bill' : 'bills'} today`
+            : `${metrics.todaySalesCount} ${metrics.todaySalesCount === 1 ? 'bill' : 'bills'} · ${rangeTag}`,
         valueClass: 'text-emerald-700',
-        onClick: canSales ? () => onNavigate('billing') : undefined,
+        onClick: canOpenMergedReport
+          ? () => {
+              setDashSection(isAdmin ? 'profit_loss' : 'sales_reports');
+              setFinanceTab((prev) => (prev === 'sales' ? 'summary' : 'sales'));
+            }
+          : canSales
+            ? () => onNavigate('billing')
+            : undefined,
       });
     }
 
     if (isAdmin) {
       items.push({
         id: 'today_purchases',
-        label: t(lang, 'todayPurchases'),
+        label: isSingleToday
+          ? t(lang, 'todayPurchases')
+          : lang === 'te'
+            ? 'కొనుగోళ్లు'
+            : 'Purchases',
         value: formatCurrency(metrics.todayPurchasesTotal),
-        sub: `${purchases.length} total ${purchases.length === 1 ? 'bill' : 'bills'}`,
+        sub: isSingleToday
+          ? `${purchases.length} total ${purchases.length === 1 ? 'bill' : 'bills'}`
+          : `${metrics.todayPurchasesCount} ${metrics.todayPurchasesCount === 1 ? 'bill' : 'bills'} · ${rangeTag}`,
         onClick: () => onNavigate('purchases'),
+      });
+      items.push({
+        id: 'today_profit',
+        label: isSingleToday
+          ? lang === 'te'
+            ? 'నేటి లాభం'
+            : "Today's Profit"
+          : lang === 'te'
+            ? 'నికర లాభం'
+            : 'Net Profit',
+        value: formatCurrency(metrics.todayProfitTotal),
+        sub: isSingleToday
+          ? `${lang === 'te' ? 'మార్జిన్' : 'Margin'} ${metrics.netMarginPct}%`
+          : `${lang === 'te' ? 'మార్జిన్' : 'Margin'} ${metrics.netMarginPct}% · ${rangeTag}`,
+        valueClass: metrics.todayProfitTotal < 0 ? 'text-rose-700' : 'text-teal-800',
+        onClick: () => {
+          setDashSection('profit_loss');
+          setFinanceTab((prev) => (prev === 'pnl' ? 'summary' : 'pnl'));
+        },
       });
       items.push({
         id: 'stock_value',
@@ -429,7 +549,13 @@ export function DashboardView({
       if (canVet) {
         items.push({
           id: 'opd_today',
-          label: lang === 'te' ? 'నేటి OPD కేసులు' : 'OPD Today',
+          label: isSingleToday
+            ? lang === 'te'
+              ? 'నేటి OPD కేసులు'
+              : 'OPD Today'
+            : lang === 'te'
+              ? 'OPD కేసులు'
+              : 'OPD Cases',
           value: String(metrics.todayConsultationsCount),
           sub: `${metrics.activeConsultationsCount} active ${metrics.activeConsultationsCount === 1 ? 'case' : 'cases'}`,
           onClick: () => onNavigate('vet_consultant'),
@@ -474,7 +600,21 @@ export function DashboardView({
       });
     }
 
-    return items.slice(0, 4);
+    if (isAdmin) {
+      items.push({
+        id: 'gst_reports',
+        label: lang === 'te' ? 'GST రిపోర్ట్‌లు' : 'GST Reports',
+        value: formatCurrency(metrics.periodOutputGst),
+        sub: `${lang === 'te' ? 'ఇన్‌పుట్' : 'Input'} ${formatCurrency(metrics.periodInputGst)}`,
+        valueClass: 'text-violet-900',
+        onClick: () => {
+          setDashSection('profit_loss');
+          setFinanceTab((prev) => (prev === 'gst' ? 'summary' : 'gst'));
+        },
+      });
+    }
+
+    return items.slice(0, 6);
   }, [
     canSales,
     canReports,
@@ -484,6 +624,7 @@ export function DashboardView({
     canStock,
     canCustomers,
     lang,
+    timeline,
     metrics,
     purchases.length,
     batches.length,
@@ -628,6 +769,16 @@ export function DashboardView({
     onNavigate,
   ]);
 
+  const stockAlertsTotal = useMemo(
+    () => stockAttentionItems.reduce((sum, item) => sum + item.count, 0),
+    [stockAttentionItems]
+  );
+
+  const remindersTotal = useMemo(
+    () => reminderAttentionItems.reduce((sum, item) => sum + item.count, 0),
+    [reminderAttentionItems]
+  );
+
   const sectionTabs = useMemo(() => {
     const tabs: Array<{
       id: DashboardSectionTab;
@@ -646,7 +797,7 @@ export function DashboardView({
     if (!isAdmin && canReports) {
       tabs.push({
         id: 'sales_reports',
-        label: t(lang, 'navSalesReports'),
+        label: lang === 'te' ? 'ఆర్థిక రిపోర్ట్‌లు' : 'Financial reports',
         count: sales.length,
         icon: BarChart3,
       });
@@ -655,18 +806,197 @@ export function DashboardView({
     if (isAdmin) {
       tabs.push({
         id: 'profit_loss',
-        label: t(lang, 'navProfitLoss'),
+        label: lang === 'te' ? 'ఆర్థిక రిపోర్ట్‌లు' : 'Financial reports',
         icon: TrendingUp,
+      });
+      tabs.push({
+        id: 'income_statement',
+        label: lang === 'te' ? 'ఆదాయ నివేదిక' : 'Income Statement',
+        icon: FileText,
       });
     }
 
     return tabs;
-  }, [
-    lang,
-    isAdmin,
-    canReports,
-    sales.length,
-  ]);
+  }, [lang, isAdmin, canReports, sales.length]);
+
+  const hasFinancialsTab = isAdmin || canReports;
+
+  const financialsBoard = (
+    <section
+      aria-label={lang === 'te' ? 'ఆర్థిక రిపోర్ట్‌లు' : 'Financial reports'}
+      className="bg-emerald-50/20 border-2 border-emerald-400 rounded-2xl p-3 sm:p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] space-y-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <span className="text-xs font-bold uppercase tracking-wide text-emerald-900">
+          {lang === 'te' ? 'ఆర్థిక రిపోర్ట్‌లు' : 'Financial reports'}
+        </span>
+        <span className="text-[11px] font-mono-num font-semibold text-emerald-700">
+          {getTimelineDisplayLabel(timeline, lang)}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-start sm:justify-between gap-2 overflow-x-auto no-scrollbar">
+        <FinancialTimelineControl
+          value={timeline}
+          onChange={setTimeline}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomFromChange={setCustomFrom}
+          onCustomToChange={setCustomTo}
+          lang={lang}
+        />
+      </div>
+
+      {primaryKpis.length > 0 && (
+        <div
+          className={`grid grid-cols-2 ${
+            primaryKpis.length >= 6
+              ? 'sm:grid-cols-3 lg:grid-cols-6'
+              : primaryKpis.length === 5
+                ? 'lg:grid-cols-5'
+                : primaryKpis.length === 4
+                  ? 'lg:grid-cols-4'
+                  : primaryKpis.length === 3
+                    ? 'lg:grid-cols-3'
+                    : 'lg:grid-cols-2'
+          } gap-2.5`}
+        >
+          {primaryKpis.map((kpi) => {
+            const Wrapper = kpi.onClick ? 'button' : 'div';
+            const kpiTheme =
+              kpi.id === 'today_sales'
+                ? {
+                    card: 'bg-gradient-to-br from-emerald-50/90 via-white to-white border-emerald-400 hover:border-emerald-600',
+                    label: 'text-emerald-800',
+                    value: 'text-emerald-800',
+                    arrow: 'text-emerald-500 group-hover:text-emerald-700',
+                  }
+                : kpi.id === 'today_purchases'
+                  ? {
+                      card: 'bg-gradient-to-br from-amber-50/90 via-white to-white border-amber-400 hover:border-amber-600',
+                      label: 'text-amber-800',
+                      value: 'text-amber-900',
+                      arrow: 'text-amber-500 group-hover:text-amber-700',
+                    }
+                  : kpi.id === 'today_profit'
+                    ? metrics.todayProfitTotal < 0
+                      ? {
+                          card: 'bg-gradient-to-br from-rose-50/90 via-white to-white border-rose-400 hover:border-rose-600',
+                          label: 'text-rose-800',
+                          value: 'text-rose-700',
+                          arrow: 'text-rose-500 group-hover:text-rose-700',
+                        }
+                      : {
+                          card: 'bg-gradient-to-br from-teal-50/90 via-white to-white border-teal-400 hover:border-teal-600',
+                          label: 'text-teal-800',
+                          value: 'text-teal-800',
+                          arrow: 'text-teal-500 group-hover:text-teal-700',
+                        }
+                    : kpi.id === 'stock_value' || kpi.id === 'total_products'
+                      ? {
+                          card: 'bg-gradient-to-br from-sky-50/90 via-white to-white border-sky-400 hover:border-sky-600',
+                          label: 'text-sky-800',
+                          value: 'text-sky-900',
+                          arrow: 'text-sky-500 group-hover:text-sky-700',
+                        }
+                      : kpi.id === 'opd_today'
+                        ? {
+                            card: 'bg-gradient-to-br from-teal-50/90 via-white to-white border-teal-400 hover:border-teal-600',
+                            label: 'text-teal-800',
+                            value: 'text-teal-900',
+                            arrow: 'text-teal-500 group-hover:text-teal-700',
+                          }
+                        : kpi.id === 'grooming_today'
+                          ? {
+                              card: 'bg-gradient-to-br from-rose-50/90 via-white to-white border-rose-400 hover:border-rose-600',
+                              label: 'text-rose-800',
+                              value: 'text-rose-900',
+                              arrow: 'text-rose-500 group-hover:text-rose-700',
+                            }
+                          : kpi.id === 'gst_reports'
+                            ? {
+                                card: 'bg-gradient-to-br from-violet-50/90 via-white to-white border-violet-400 hover:border-violet-600',
+                                label: 'text-violet-800',
+                                value: 'text-violet-900',
+                                arrow: 'text-violet-500 group-hover:text-violet-700',
+                              }
+                            : kpi.id === 'credit_due'
+                            ? {
+                                card:
+                                  metrics.outstandingTotal > 0
+                                    ? 'bg-gradient-to-br from-rose-50/90 via-white to-white border-rose-400 hover:border-rose-600'
+                                    : 'bg-gradient-to-br from-indigo-50/90 via-white to-white border-indigo-400 hover:border-indigo-600',
+                                label: metrics.outstandingTotal > 0 ? 'text-rose-800' : 'text-indigo-800',
+                                value: metrics.outstandingTotal > 0 ? 'text-rose-700' : 'text-indigo-900',
+                                arrow:
+                                  metrics.outstandingTotal > 0
+                                    ? 'text-rose-500 group-hover:text-rose-700'
+                                    : 'text-indigo-500 group-hover:text-indigo-700',
+                              }
+                            : {
+                                card: 'bg-gradient-to-br from-indigo-50/90 via-white to-white border-indigo-400 hover:border-indigo-600',
+                                label: 'text-indigo-800',
+                                value: 'text-indigo-900',
+                                arrow: 'text-indigo-500 group-hover:text-indigo-700',
+                              };
+
+            const isCardActive =
+              (kpi.id === 'today_sales' &&
+                hasFinancialsTab &&
+                activeDashSection !== 'overview' &&
+                financeTab === 'sales') ||
+              (kpi.id === 'today_profit' &&
+                isAdmin &&
+                activeDashSection === 'profit_loss' &&
+                financeTab === 'pnl') ||
+              (kpi.id === 'gst_reports' &&
+                isAdmin &&
+                activeDashSection === 'profit_loss' &&
+                financeTab === 'gst');
+            const activeRingClass =
+              kpi.id === 'today_profit'
+                ? metrics.todayProfitTotal < 0
+                  ? 'ring-2 ring-rose-500 ring-offset-1'
+                  : 'ring-2 ring-teal-500 ring-offset-1'
+                : kpi.id === 'gst_reports'
+                  ? 'ring-2 ring-violet-500 ring-offset-1'
+                  : 'ring-2 ring-emerald-500 ring-offset-1';
+
+            return (
+              <Wrapper
+                key={kpi.id}
+                {...(kpi.onClick ? { type: 'button' as const, onClick: kpi.onClick } : {})}
+                className={`group text-left px-3.5 sm:px-4 py-4 rounded-xl border-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+                  kpiTheme.card
+                } ${isCardActive ? activeRingClass : ''} ${
+                  primaryKpis.length === 5 ? 'last:col-span-2 lg:last:col-span-1' : ''
+                } ${kpi.onClick ? 'cursor-pointer' : ''}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-semibold truncate ${kpiTheme.label}`}>
+                    {kpi.label}
+                  </span>
+                  {kpi.onClick && (
+                    <ArrowRight className={`w-3.5 h-3.5 transition-colors shrink-0 ${kpiTheme.arrow}`} />
+                  )}
+                </div>
+                <p
+                  className={`mt-1.5 font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight truncate ${
+                    kpi.valueClass || kpiTheme.value
+                  }`}
+                >
+                  {kpi.value}
+                </p>
+                <p className="mt-1 text-xs text-slate-600 font-mono-num tabular-nums truncate">
+                  {kpi.sub}
+                </p>
+              </Wrapper>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <div className="space-y-5">
@@ -677,7 +1007,10 @@ export function DashboardView({
             {shop?.shopName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5 font-mono-num">
-            {lang === 'te' ? 'క్లినిక్ సారాంశం' : 'Clinic Overview'} · {formatDateShort(today)}
+            {lang === 'te' ? 'క్లినిక్ సారాంశం' : 'Clinic Overview'} ·{' '}
+            {timeline === '1d'
+              ? formatDateShort(today)
+              : `${formatDateShort(dateBounds.startISO)} – ${formatDateShort(dateBounds.endISO)}`}
             {!isAdmin && operator && (
               <span className="font-sans font-medium text-slate-700">
                 {' · '}
@@ -711,7 +1044,7 @@ export function DashboardView({
         <div
           role="tablist"
           aria-label="Dashboard sections"
-          className="flex items-center gap-1.5 p-1.5 bg-sky-50/90 border border-sky-200 rounded-xl shadow-xs overflow-x-auto touch-pan-x no-scrollbar"
+          className="flex items-center gap-1.5 p-1.5 bg-sky-50/90 border-2 border-sky-400 rounded-xl shadow-xs overflow-x-auto touch-pan-x no-scrollbar"
         >
           {sectionTabs.map((item) => {
             const Icon = item.icon;
@@ -725,8 +1058,8 @@ export function DashboardView({
                 onClick={() => setDashSection(item.id)}
                 className={`flex-none sm:flex-1 min-w-max inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-[13px] sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                   active
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'text-sky-900/80 hover:text-sky-900 hover:bg-white/85'
+                    ? 'bg-sky-600 text-white border-2 border-sky-800 shadow-xs'
+                    : 'bg-white/70 text-sky-900/90 border-2 border-sky-300 hover:border-sky-500 hover:text-sky-950 hover:bg-white'
                 }`}
               >
                 <Icon
@@ -761,257 +1094,475 @@ export function DashboardView({
       {/* ==================== SECTION 1: OVERVIEW ==================== */}
       {activeDashSection === 'overview' && (
         <div className="space-y-5">
-          {/* Layer 1: Colorful Tinted Primary KPI Cards */}
-          {primaryKpis.length > 0 && (
-            <div
-              className={`grid grid-cols-2 ${
-                primaryKpis.length >= 4
-                  ? 'lg:grid-cols-4'
-                  : primaryKpis.length === 3
-                  ? 'lg:grid-cols-3'
-                  : 'lg:grid-cols-2'
-              } gap-3`}
-            >
-              {primaryKpis.map((kpi) => {
-                const Wrapper = kpi.onClick ? 'button' : 'div';
-                const kpiTheme =
-                  kpi.id === 'today_sales'
-                    ? {
-                        card: 'bg-gradient-to-br from-emerald-50/90 via-white to-white border-emerald-200/80 hover:border-emerald-400',
-                        label: 'text-emerald-800',
-                        value: 'text-emerald-800',
-                        arrow: 'text-emerald-400 group-hover:text-emerald-700',
-                      }
-                    : kpi.id === 'today_purchases'
-                    ? {
-                        card: 'bg-gradient-to-br from-amber-50/90 via-white to-white border-amber-200/80 hover:border-amber-400',
-                        label: 'text-amber-800',
-                        value: 'text-amber-900',
-                        arrow: 'text-amber-400 group-hover:text-amber-700',
-                      }
-                    : kpi.id === 'stock_value' || kpi.id === 'total_products'
-                    ? {
-                        card: 'bg-gradient-to-br from-sky-50/90 via-white to-white border-sky-200/80 hover:border-sky-400',
-                        label: 'text-sky-800',
-                        value: 'text-sky-900',
-                        arrow: 'text-sky-400 group-hover:text-sky-700',
-                      }
-                    : kpi.id === 'opd_today'
-                    ? {
-                        card: 'bg-gradient-to-br from-teal-50/90 via-white to-white border-teal-200/80 hover:border-teal-400',
-                        label: 'text-teal-800',
-                        value: 'text-teal-900',
-                        arrow: 'text-teal-400 group-hover:text-teal-700',
-                      }
-                    : kpi.id === 'grooming_today'
-                    ? {
-                        card: 'bg-gradient-to-br from-rose-50/90 via-white to-white border-rose-200/80 hover:border-rose-400',
-                        label: 'text-rose-800',
-                        value: 'text-rose-900',
-                        arrow: 'text-rose-400 group-hover:text-rose-700',
-                      }
-                    : kpi.id === 'credit_due'
-                    ? {
-                        card:
-                          metrics.outstandingTotal > 0
-                            ? 'bg-gradient-to-br from-rose-50/90 via-white to-white border-rose-200/80 hover:border-rose-400'
-                            : 'bg-gradient-to-br from-indigo-50/90 via-white to-white border-indigo-200/80 hover:border-indigo-400',
-                        label: metrics.outstandingTotal > 0 ? 'text-rose-800' : 'text-indigo-800',
-                        value: metrics.outstandingTotal > 0 ? 'text-rose-700' : 'text-indigo-900',
-                        arrow:
-                          metrics.outstandingTotal > 0
-                            ? 'text-rose-400 group-hover:text-rose-700'
-                            : 'text-indigo-400 group-hover:text-indigo-700',
-                      }
-                    : {
-                        card: 'bg-gradient-to-br from-indigo-50/90 via-white to-white border-indigo-200/80 hover:border-indigo-400',
-                        label: 'text-indigo-800',
-                        value: 'text-indigo-900',
-                        arrow: 'text-indigo-400 group-hover:text-indigo-700',
-                      };
+          {/* Show role KPIs on Overview only when user has no separate Financials tab */}
+          {!hasFinancialsTab && financialsBoard}
 
-                return (
-                  <Wrapper
-                    key={kpi.id}
-                    {...(kpi.onClick ? { type: 'button' as const, onClick: kpi.onClick } : {})}
-                    className={`group text-left px-4 sm:px-5 py-4 rounded-xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
-                      kpiTheme.card
-                    } ${kpi.onClick ? 'cursor-pointer' : ''}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`text-xs font-semibold truncate ${kpiTheme.label}`}>
-                        {kpi.label}
-                      </span>
-                      {kpi.onClick && (
-                        <ArrowRight className={`w-3.5 h-3.5 transition-colors shrink-0 ${kpiTheme.arrow}`} />
-                      )}
-                    </div>
-                    <p
-                      className={`mt-1.5 font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight truncate ${
-                        kpi.valueClass || kpiTheme.value
-                      }`}
-                    >
-                      {kpi.value}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-600 font-mono-num tabular-nums truncate">
-                      {kpi.sub}
-                    </p>
-                  </Wrapper>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Layer 2A: Stock Alerts Row */}
+          {/* Layer 2A: Stock Alerts Board (Low-Stock & Near-Expiry) */}
           {stockAttentionItems.length > 0 && (
-            <div
-              className={`grid grid-cols-1 ${
-                stockAttentionItems.length === 2 ? 'sm:grid-cols-2' : ''
-              } gap-3`}
+            <section
+              aria-label={lang === 'te' ? 'స్టాక్ అలర్ట్‌లు' : 'Stock Alerts'}
+              className="bg-amber-50/25 border-2 border-amber-400 rounded-2xl p-3 sm:p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] space-y-2.5"
             >
-              {stockAttentionItems.map((item) => {
-                const Icon = item.icon;
-                const countClass =
-                  item.tone === 'rose'
-                    ? 'text-rose-700'
-                    : item.tone === 'amber'
-                      ? 'text-amber-700'
-                      : 'text-sky-800';
-                const cardClass =
-                  item.tone === 'rose'
-                    ? 'bg-rose-50/55 border-rose-200/80 hover:border-rose-300 hover:bg-rose-50/80'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-50/55 border-amber-200/80 hover:border-amber-300 hover:bg-amber-50/80'
-                      : 'bg-sky-50/50 border-sky-200/80 hover:border-sky-300 hover:bg-sky-50/80';
-                const iconTileClass =
-                  item.tone === 'rose'
-                    ? 'bg-rose-100 text-rose-700 border-rose-200'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-100 text-amber-700 border-amber-200'
-                      : 'bg-sky-100 text-sky-700 border-sky-200';
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-bold uppercase tracking-wide text-amber-900">
+                  {lang === 'te' ? 'స్టాక్ అలర్ట్‌లు' : 'Stock Alerts'}
+                </span>
+                <span
+                  className={`font-mono-num tabular-nums text-xs font-bold ${
+                    stockAlertsTotal > 0 ? 'text-rose-700' : 'text-slate-600'
+                  }`}
+                >
+                  {stockAlertsTotal}
+                </span>
+              </div>
+              <div
+                className={`grid grid-cols-1 ${
+                  stockAttentionItems.length === 2 ? 'sm:grid-cols-2' : ''
+                } gap-2.5`}
+              >
+                {stockAttentionItems.map((item) => {
+                  const Icon = item.icon;
+                  const countClass =
+                    item.tone === 'rose'
+                      ? 'text-rose-700'
+                      : item.tone === 'amber'
+                        ? 'text-amber-700'
+                        : 'text-sky-800';
+                  const cardClass =
+                    item.tone === 'rose'
+                      ? 'bg-rose-50/65 border-rose-400 hover:border-rose-600 hover:bg-rose-50'
+                      : item.tone === 'amber'
+                        ? 'bg-amber-50/65 border-amber-400 hover:border-amber-600 hover:bg-amber-50'
+                        : 'bg-sky-50/60 border-sky-400 hover:border-sky-600 hover:bg-sky-50';
+                  const iconTileClass =
+                    item.tone === 'rose'
+                      ? 'bg-rose-100 text-rose-700 border-rose-300'
+                      : item.tone === 'amber'
+                        ? 'bg-amber-100 text-amber-700 border-amber-300'
+                        : 'bg-sky-100 text-sky-700 border-sky-300';
 
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={item.onClick}
-                    className={`group border rounded-xl px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${cardClass}`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${iconTileClass}`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
-                          {item.label}
-                        </p>
-                        <p className="text-[11px] text-slate-600 truncate mt-0.5">{item.sub}</p>
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`group border-2 rounded-xl px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${cardClass}`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${iconTileClass}`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {item.label}
+                          </p>
+                          <p className="text-xs text-slate-600 truncate mt-0.5">{item.sub}</p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`font-mono-num tabular-nums text-lg font-bold ${countClass}`}
-                      >
-                        {item.count}
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-800 transition-colors" />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`font-mono-num tabular-nums text-lg font-bold ${countClass}`}
+                        >
+                          {item.count}
+                        </span>
+                        <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-slate-800 transition-colors" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
-          {/* Layer 2B: Clinic Reminders Row (Consultations, Grooming, Vaccinations) */}
+          {/* Layer 2B: Clinic Reminders Board (Consultations, Grooming & Vaccinations) */}
           {reminderAttentionItems.length > 0 && (
-            <div
-              className={`grid grid-cols-1 ${
-                reminderAttentionItems.length === 3
-                  ? 'sm:grid-cols-3'
-                  : reminderAttentionItems.length === 2
-                    ? 'sm:grid-cols-2'
-                    : ''
-              } gap-3`}
+            <section
+              aria-label={lang === 'te' ? 'క్లినిక్ రిమైండర్లు' : 'Clinic Reminders'}
+              className="bg-sky-50/25 border-2 border-sky-400 rounded-2xl p-3 sm:p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] space-y-2.5"
             >
-              {reminderAttentionItems.map((item) => {
-                const Icon = item.icon;
-                const countClass =
-                  item.tone === 'rose'
-                    ? 'text-rose-700'
-                    : item.tone === 'amber'
-                      ? 'text-amber-700'
-                      : item.tone === 'teal'
-                        ? 'text-teal-800'
-                        : item.tone === 'violet'
-                          ? 'text-violet-800'
-                          : 'text-sky-800';
-                const cardClass =
-                  item.tone === 'rose'
-                    ? 'bg-rose-50/55 border-rose-200/80 hover:border-rose-300 hover:bg-rose-50/80'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-50/55 border-amber-200/80 hover:border-amber-300 hover:bg-amber-50/80'
-                      : item.tone === 'teal'
-                        ? 'bg-teal-50/50 border-teal-200/80 hover:border-teal-300 hover:bg-teal-50/80'
-                        : item.tone === 'violet'
-                          ? 'bg-violet-50/50 border-violet-200/80 hover:border-violet-300 hover:bg-violet-50/80'
-                          : 'bg-sky-50/50 border-sky-200/80 hover:border-sky-300 hover:bg-sky-50/80';
-                const iconTileClass =
-                  item.tone === 'rose'
-                    ? 'bg-rose-100 text-rose-700 border-rose-200'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-100 text-amber-700 border-amber-200'
-                      : item.tone === 'teal'
-                        ? 'bg-teal-100 text-teal-700 border-teal-200'
-                        : item.tone === 'violet'
-                          ? 'bg-violet-100 text-violet-700 border-violet-200'
-                          : 'bg-sky-100 text-sky-700 border-sky-200';
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-bold uppercase tracking-wide text-sky-900">
+                  {lang === 'te' ? 'క్లినిక్ రిమైండర్లు' : 'Clinic Reminders'}
+                </span>
+                <span
+                  className={`font-mono-num tabular-nums text-xs font-bold ${
+                    remindersTotal > 0 ? 'text-rose-700' : 'text-slate-600'
+                  }`}
+                >
+                  {remindersTotal}
+                </span>
+              </div>
+              <div
+                className={`grid grid-cols-1 ${
+                  reminderAttentionItems.length === 3
+                    ? 'sm:grid-cols-3'
+                    : reminderAttentionItems.length === 2
+                      ? 'sm:grid-cols-2'
+                      : ''
+                } gap-2.5`}
+              >
+                {reminderAttentionItems.map((item) => {
+                  const Icon = item.icon;
+                  const countClass =
+                    item.tone === 'rose'
+                      ? 'text-rose-700'
+                      : item.tone === 'amber'
+                        ? 'text-amber-700'
+                        : item.tone === 'teal'
+                          ? 'text-teal-800'
+                          : item.tone === 'violet'
+                            ? 'text-violet-800'
+                            : 'text-sky-800';
+                  const cardClass =
+                    item.tone === 'rose'
+                      ? 'bg-rose-50/65 border-rose-400 hover:border-rose-600 hover:bg-rose-50'
+                      : item.tone === 'amber'
+                        ? 'bg-amber-50/65 border-amber-400 hover:border-amber-600 hover:bg-amber-50'
+                        : item.tone === 'teal'
+                          ? 'bg-teal-50/60 border-teal-400 hover:border-teal-600 hover:bg-teal-50'
+                          : item.tone === 'violet'
+                            ? 'bg-violet-50/60 border-violet-400 hover:border-violet-600 hover:bg-violet-50'
+                            : 'bg-sky-50/60 border-sky-400 hover:border-sky-600 hover:bg-sky-50';
+                  const iconTileClass =
+                    item.tone === 'rose'
+                      ? 'bg-rose-100 text-rose-700 border-rose-300'
+                      : item.tone === 'amber'
+                        ? 'bg-amber-100 text-amber-700 border-amber-300'
+                        : item.tone === 'teal'
+                          ? 'bg-teal-100 text-teal-700 border-teal-300'
+                          : item.tone === 'violet'
+                            ? 'bg-violet-100 text-violet-700 border-violet-300'
+                            : 'bg-sky-100 text-sky-700 border-sky-300';
 
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={item.onClick}
-                    className={`group border rounded-xl px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${cardClass}`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${iconTileClass}`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
-                          {item.label}
-                        </p>
-                        <p className="text-[11px] text-slate-600 truncate mt-0.5">{item.sub}</p>
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`group border-2 rounded-xl px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${cardClass}`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${iconTileClass}`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {item.label}
+                          </p>
+                          <p className="text-xs text-slate-600 truncate mt-0.5">{item.sub}</p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`font-mono-num tabular-nums text-lg font-bold ${countClass}`}
-                      >
-                        {item.count}
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-800 transition-colors" />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`font-mono-num tabular-nums text-lg font-bold ${countClass}`}
+                        >
+                          {item.count}
+                        </span>
+                        <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-slate-800 transition-colors" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
-          {/* Layer 3: Recent Activity Tables */}
-          <div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-2' : ''} gap-5`}>
-            {/* Recent Sales Invoices (Admin or Billing Staff) */}
-            {(canSales || canReports) && (
-              <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
-                <div className="px-4 sm:px-5 py-3.5 border-b border-emerald-200/70 bg-emerald-50/55 flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm font-bold text-emerald-950">
-                    {t(lang, 'recentInvoices')}
+          {/* Non-admin role tables & chart on Overview when user has no separate Financials tab */}
+          {!hasFinancialsTab && (canVet || canGrooming) && (
+            <div className="space-y-5">
+              <DashboardWeeklyRevenueChart
+                sales={sales}
+                products={products}
+                vetPrescriptions={vetPrescriptions}
+                consultations={consultations}
+                petGroomings={petGroomings}
+                lang={lang}
+                timeline={timeline}
+                onTimelineChange={setTimeline}
+                customFrom={customFrom}
+                customTo={customTo}
+                onCustomFromChange={setCustomFrom}
+                onCustomToChange={setCustomTo}
+                hideTimelineControl
+              />
+
+              <div className="grid grid-cols-1 gap-5">
+                {canVet && !canSales && (
+                  <div className="bg-white border-2 border-slate-300 rounded-xl overflow-hidden">
+                    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
+                      <h2 className="font-display text-sm font-bold text-slate-900">
+                        Recent OPD Consultations
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('vet_consultant')}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                      >
+                        <span>Open Vet Clinic</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                    {consultations.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500">
+                        No consultations recorded yet. Open <strong className="text-slate-700">Vet Clinic</strong> to log an OPD case.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                            <tr>
+                              <th className="text-left px-4 py-2.5 font-semibold">Case #</th>
+                              <th className="text-left px-4 py-2.5 font-semibold">Owner &amp; Animal</th>
+                              <th className="text-left px-4 py-2.5 font-semibold">Doctor</th>
+                              <th className="text-right px-4 py-2.5 font-semibold">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {consultations.slice(0, 6).map((c) => (
+                              <tr key={c.id} className="hover:bg-slate-50/80">
+                                <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
+                                  <span className="font-semibold text-slate-900">
+                                    {c.consultationCode}
+                                  </span>
+                                  <div className="text-[11px] text-slate-600">
+                                    {c.scheduledDate} · {c.scheduledTime}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-800 font-medium">
+                                  {c.customerName}
+                                  <div className="text-[11px] font-normal text-slate-500">
+                                    {c.animalCategory}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-600">{c.doctorName}</td>
+                                <td className="px-4 py-2.5 text-right font-semibold capitalize text-slate-700 whitespace-nowrap">
+                                  {c.status.replace('_', ' ')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {canGrooming && !canSales && (
+                  <div className="bg-white border-2 border-slate-300 rounded-xl overflow-hidden">
+                    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
+                      <h2 className="font-display text-sm font-bold text-slate-900">
+                        Upcoming Grooming Bookings
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('grooming')}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                      >
+                        <span>Open Grooming</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                    {petGroomings.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500">
+                        No grooming bookings scheduled yet. Open <strong className="text-slate-700">Grooming</strong> to add a session.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                            <tr>
+                              <th className="text-left px-4 py-2.5 font-semibold">Booking #</th>
+                              <th className="text-left px-4 py-2.5 font-semibold">Pet &amp; Owner</th>
+                              <th className="text-left px-4 py-2.5 font-semibold">Groomer</th>
+                              <th className="text-right px-4 py-2.5 font-semibold">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {petGroomings.slice(0, 6).map((g) => (
+                              <tr key={g.id} className="hover:bg-slate-50/80">
+                                <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
+                                  <span className="font-semibold text-slate-900">
+                                    {g.bookingCode}
+                                  </span>
+                                  <div className="text-[11px] text-slate-600">
+                                    {g.scheduledDate} · {g.scheduledTime}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-800 font-medium">
+                                  {g.petName} ({g.petSpecies})
+                                  <div className="text-[11px] font-normal text-slate-500">
+                                    {g.customerName}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-600">{g.groomerName}</td>
+                                <td className="px-4 py-2.5 text-right font-semibold capitalize text-slate-700 whitespace-nowrap">
+                                  {g.status.replace(/_/g, ' ')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SECTION 2: FINANCIAL REPORTS (STAFF) ==================== */}
+      {activeDashSection === 'sales_reports' && (
+        <div className="space-y-4">
+          {financialsBoard}
+
+          {financeTab !== 'sales' ? (
+            <div className="space-y-5">
+              {(canSales || canReports) && (
+                <div className="bg-white border-2 border-emerald-300 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+                  <div className="px-4 sm:px-5 py-3.5 border-b border-emerald-200/70 bg-emerald-50/55 flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-bold text-emerald-950">
+                      {t(lang, 'recentInvoices')}
+                    </h2>
+                    {canSales && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('billing')}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer transition-colors"
+                      >
+                        <span>{lang === 'te' ? 'అమ్మకాలు' : 'Open Sales'}</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  {sales.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No sales invoices yet. Click <strong className="text-slate-700">New Bill</strong> to create your first invoice.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                          <tr>
+                            <th className="text-left px-4 py-2.5 font-semibold">Invoice</th>
+                            <th className="text-left px-4 py-2.5 font-semibold">Customer</th>
+                            <th className="text-left px-4 py-2.5 font-semibold">Mode</th>
+                            <th className="text-right px-4 py-2.5 font-semibold">Total</th>
+                            <th className="text-right px-4 py-2.5 font-semibold">View</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {sales.slice(0, 6).map((inv) => (
+                            <tr key={inv.id} className="hover:bg-emerald-50/35 transition-colors">
+                              <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
+                                <span className="font-semibold text-slate-900">
+                                  {inv.invoiceNumber}
+                                </span>
+                                <div className="text-[11px] text-slate-500">
+                                  {formatDateShort(inv.invoiceDate)}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-800 font-medium">
+                                {inv.customerName}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                                {inv.paymentMode}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold text-emerald-800 whitespace-nowrap">
+                                {formatCurrency(inv.grandTotal)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectInvoice(inv)}
+                                  className="inline-flex items-center gap-1 p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-md cursor-pointer transition-colors"
+                                  title="View / Print Invoice"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-white border-2 border-emerald-300 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Receipt className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                    {t(lang, 'navSalesReports')}
                   </h2>
+                </div>
+                <div className="flex items-center gap-2">
                   {canSales && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('billing')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer transition-colors"
+                    >
+                      <span>{lang === 'te' ? 'కొత్త బిల్లు' : 'New Bill'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFinanceTab('summary')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'te' ? 'సారాంశం' : 'Summary'}</span>
+                  </button>
+                </div>
+              </div>
+              <DashboardWeeklyRevenueChart
+                sales={sales}
+                products={products}
+                vetPrescriptions={vetPrescriptions}
+                consultations={consultations}
+                petGroomings={petGroomings}
+                lang={lang}
+                timeline={timeline}
+                onTimelineChange={setTimeline}
+                customFrom={customFrom}
+                customTo={customTo}
+                onCustomFromChange={setCustomFrom}
+                onCustomToChange={setCustomTo}
+                hideTimelineControl
+              />
+              <SalesReportsView
+                embedded
+                timeline={timeline}
+                customFrom={customFrom}
+                customTo={customTo}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SECTION 3: FINANCIAL REPORTS (ADMIN — CARD-DRIVEN) ==================== */}
+      {activeDashSection === 'profit_loss' && isAdmin && (
+        <div className="space-y-4">
+          {financialsBoard}
+
+          {financeTab === 'summary' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white border-2 border-emerald-300 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+                  <div className="px-4 sm:px-5 py-3.5 border-b border-emerald-200/70 bg-emerald-50/55 flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-bold text-emerald-950">
+                      {t(lang, 'recentInvoices')}
+                    </h2>
                     <button
                       type="button"
                       onClick={() => onNavigate('billing')}
@@ -1020,261 +1571,307 @@ export function DashboardView({
                       <span>{lang === 'te' ? 'అమ్మకాలు' : 'Open Sales'}</span>
                       <ArrowRight className="w-3 h-3" />
                     </button>
+                  </div>
+                  {sales.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No sales invoices yet. Click <strong className="text-slate-700">New Bill</strong> to create your first invoice.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                          <tr>
+                            <th className="text-left px-4 py-2.5 font-semibold">Invoice</th>
+                            <th className="text-left px-4 py-2.5 font-semibold">Customer</th>
+                            <th className="text-left px-4 py-2.5 font-semibold">Mode</th>
+                            <th className="text-right px-4 py-2.5 font-semibold">Total</th>
+                            <th className="text-right px-4 py-2.5 font-semibold">View</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {sales.slice(0, 6).map((inv) => (
+                            <tr key={inv.id} className="hover:bg-emerald-50/35 transition-colors">
+                              <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
+                                <span className="font-semibold text-slate-900">
+                                  {inv.invoiceNumber}
+                                </span>
+                                <div className="text-[11px] text-slate-500">
+                                  {formatDateShort(inv.invoiceDate)}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-800 font-medium">
+                                {inv.customerName}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                                {inv.paymentMode}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold text-emerald-800 whitespace-nowrap">
+                                {formatCurrency(inv.grandTotal)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectInvoice(inv)}
+                                  className="inline-flex items-center gap-1 p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-md cursor-pointer transition-colors"
+                                  title="View / Print Invoice"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
-                {sales.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
-                    No sales invoices yet. Click <strong className="text-slate-700">New Bill</strong> to create your first invoice.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                        <tr>
-                          <th className="text-left px-4 py-2.5 font-semibold">Invoice</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Customer</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Mode</th>
-                          <th className="text-right px-4 py-2.5 font-semibold">Total</th>
-                          <th className="text-right px-4 py-2.5 font-semibold">View</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {sales.slice(0, 6).map((inv) => (
-                          <tr key={inv.id} className="hover:bg-emerald-50/35 transition-colors">
-                            <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
-                              <span className="font-semibold text-slate-900">
-                                {inv.invoiceNumber}
-                              </span>
-                              <div className="text-[11px] text-slate-500">
-                                {formatDateShort(inv.invoiceDate)}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-800 font-medium">
-                              {inv.customerName}
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
-                              {inv.paymentMode}
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold text-emerald-800 whitespace-nowrap">
-                              {formatCurrency(inv.grandTotal)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => onInspectInvoice(inv)}
-                                className="inline-flex items-center gap-1 p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-md cursor-pointer transition-colors"
-                                title="View / Print Invoice"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
 
-            {/* Recent OPD Consultations (Vet Doctor Dashboard) */}
-            {!isAdmin && canVet && !canSales && (
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm font-bold text-slate-900">
-                    Recent OPD Consultations
+                <div className="bg-white border-2 border-slate-300 rounded-xl overflow-hidden">
+                  <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-bold text-slate-900">
+                      {t(lang, 'recentPurchases')}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('purchases')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                    >
+                      <span>{lang === 'te' ? 'కొనుగోళ్లు' : 'View Purchases'}</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                  {purchases.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No purchase invoices recorded yet. Create a supplier bill in <strong className="text-slate-700">Purchases</strong>.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                          <tr>
+                            <th className="text-left px-4 py-2.5 font-semibold">Supplier Inv #</th>
+                            <th className="text-left px-4 py-2.5 font-semibold">Supplier</th>
+                            <th className="text-left px-4 py-2.5 font-semibold">Items</th>
+                            <th className="text-right px-4 py-2.5 font-semibold">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {purchases.slice(0, 6).map((p) => (
+                            <tr key={p.id} className="hover:bg-slate-50/80">
+                              <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
+                                <span className="font-semibold text-slate-900">
+                                  {p.supplierInvoiceNo}
+                                </span>
+                                <div className="text-[11px] text-slate-600">
+                                  {formatDateShort(p.invoiceDate)}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-800 font-medium">
+                                {p.supplierName}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
+                                {p.source === 'ocr' ? 'OCR' : 'Manual'} · {p.items.length}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                                {formatCurrency(p.grandTotal)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <DashboardFinancialInventoryGraphs
+                sales={sales}
+                salesReturns={salesReturns}
+                purchases={purchases}
+                expenses={expenses}
+                products={products}
+                batches={batches}
+                isAdmin={isAdmin}
+                lang={lang}
+                onNavigate={onNavigate}
+                onOpenInventory={onOpenInventory}
+                activeView="overview"
+                overviewLayout="stock_value"
+                range={timeline}
+                customFrom={customFrom}
+                customTo={customTo}
+                onRangeChange={setTimeline}
+                embeddedInPanel
+                hideKpiStrip
+              />
+            </div>
+          )}
+
+          {financeTab === 'pnl' && (
+            <div className="bg-white border-2 border-teal-300 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TrendingUp className="w-4 h-4 text-teal-700 shrink-0" />
+                  <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                    {timeline === '1d'
+                      ? lang === 'te'
+                        ? 'నేటి లాభం — అమ్మకాలు, కొనుగోళ్లు & లాభం'
+                        : "Today's Profit — Sales, Purchases & Profit"
+                      : lang === 'te'
+                        ? 'నికర లాభం — అమ్మకాలు, కొనుగోళ్లు & లాభం'
+                        : 'Net Profit — Sales, Purchases & Profit'}
                   </h2>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onNavigate('vet_consultant')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                    onClick={() => setDashSection('income_statement')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer transition-colors"
                   >
-                    <span>Open Vet Clinic</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'te' ? 'ఆదాయ నివేదిక' : 'Income Statement'}</span>
                   </button>
-                </div>
-                {consultations.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
-                    No consultations recorded yet. Open <strong className="text-slate-700">Vet Clinic</strong> to log an OPD case.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                        <tr>
-                          <th className="text-left px-4 py-2.5 font-semibold">Case #</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Owner &amp; Animal</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Doctor</th>
-                          <th className="text-right px-4 py-2.5 font-semibold">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {consultations.slice(0, 6).map((c) => (
-                          <tr key={c.id} className="hover:bg-slate-50/80">
-                            <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
-                              <span className="font-semibold text-slate-900">
-                                {c.consultationCode}
-                              </span>
-                              <div className="text-[11px] text-slate-600">
-                                {c.scheduledDate} · {c.scheduledTime}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-800 font-medium">
-                              {c.customerName}
-                              <div className="text-[11px] font-normal text-slate-500">
-                                {c.animalCategory}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-600">{c.doctorName}</td>
-                            <td className="px-4 py-2.5 text-right font-semibold capitalize text-slate-700 whitespace-nowrap">
-                              {c.status.replace('_', ' ')}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Recent Grooming Bookings (Groomer Dashboard) */}
-            {!isAdmin && canGrooming && !canSales && (
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm font-bold text-slate-900">
-                    Upcoming Grooming Bookings
-                  </h2>
                   <button
                     type="button"
-                    onClick={() => onNavigate('grooming')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                    onClick={() => setFinanceTab('summary')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer transition-colors"
                   >
-                    <span>Open Grooming</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'te' ? 'సారాంశం' : 'Summary'}</span>
                   </button>
                 </div>
-                {petGroomings.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
-                    No grooming bookings scheduled yet. Open <strong className="text-slate-700">Grooming</strong> to add a session.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                        <tr>
-                          <th className="text-left px-4 py-2.5 font-semibold">Booking #</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Pet &amp; Owner</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Groomer</th>
-                          <th className="text-right px-4 py-2.5 font-semibold">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {petGroomings.slice(0, 6).map((g) => (
-                          <tr key={g.id} className="hover:bg-slate-50/80">
-                            <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
-                              <span className="font-semibold text-slate-900">
-                                {g.bookingCode}
-                              </span>
-                              <div className="text-[11px] text-slate-600">
-                                {g.scheduledDate} · {g.scheduledTime}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-800 font-medium">
-                              {g.petName} ({g.petSpecies})
-                              <div className="text-[11px] font-normal text-slate-500">
-                                {g.customerName}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-600">{g.groomerName}</td>
-                            <td className="px-4 py-2.5 text-right font-semibold capitalize text-slate-700 whitespace-nowrap">
-                              {g.status.replace(/_/g, ' ')}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </div>
-            )}
+              <DashboardFinancialInventoryGraphs
+                sales={sales}
+                salesReturns={salesReturns}
+                purchases={purchases}
+                expenses={expenses}
+                products={products}
+                batches={batches}
+                isAdmin={isAdmin}
+                lang={lang}
+                onNavigate={onNavigate}
+                onOpenInventory={onOpenInventory}
+                onOpenSalesReports={() => setFinanceTab('sales')}
+                onOpenProfitLoss={() => setDashSection('income_statement')}
+                activeView="overview"
+                overviewLayout="sales_profit"
+                range={timeline}
+                customFrom={customFrom}
+                customTo={customTo}
+                onRangeChange={setTimeline}
+                embeddedInPanel
+                hideKpiStrip
+              />
+              <ProfitLossView
+                embedded
+                section="category_chart"
+                timeline={timeline}
+                customFrom={customFrom}
+                customTo={customTo}
+              />
+            </div>
+          )}
 
-            {/* Recent Purchase Invoices (Admin Only) */}
-            {isAdmin && (
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm font-bold text-slate-900">
-                    {t(lang, 'recentPurchases')}
+          {financeTab === 'sales' && (
+            <div className="bg-white border-2 border-emerald-300 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Receipt className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                    {lang === 'te' ? 'అమ్మకాల రిపోర్ట్' : 'Sales Reports'}
                   </h2>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onNavigate('purchases')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+                    onClick={() => onNavigate('billing')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer transition-colors"
                   >
-                    <span>{lang === 'te' ? 'కొనుగోళ్లు' : 'View Purchases'}</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <span>{lang === 'te' ? 'కొత్త బిల్లు' : 'New Bill'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFinanceTab('summary')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'te' ? 'సారాంశం' : 'Summary'}</span>
                   </button>
                 </div>
-                {purchases.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
-                    No purchase invoices recorded yet. Create a supplier bill in <strong className="text-slate-700">Purchases</strong>.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                        <tr>
-                          <th className="text-left px-4 py-2.5 font-semibold">Supplier Inv #</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Supplier</th>
-                          <th className="text-left px-4 py-2.5 font-semibold">Items</th>
-                          <th className="text-right px-4 py-2.5 font-semibold">Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {purchases.slice(0, 6).map((p) => (
-                          <tr key={p.id} className="hover:bg-slate-50/80">
-                            <td className="px-4 py-2.5 font-mono-num tabular-nums whitespace-nowrap">
-                              <span className="font-semibold text-slate-900">
-                                {p.supplierInvoiceNo}
-                              </span>
-                              <div className="text-[11px] text-slate-600">
-                                {formatDateShort(p.invoiceDate)}
-                              </div>
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-800 font-medium">
-                              {p.supplierName}
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
-                              {p.source === 'ocr' ? 'OCR' : 'Manual'} · {p.items.length}
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                              {formatCurrency(p.grandTotal)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </div>
-            )}
+              <DashboardWeeklyRevenueChart
+                sales={sales}
+                products={products}
+                vetPrescriptions={vetPrescriptions}
+                consultations={consultations}
+                petGroomings={petGroomings}
+                lang={lang}
+                timeline={timeline}
+                onTimelineChange={setTimeline}
+                customFrom={customFrom}
+                customTo={customTo}
+                onCustomFromChange={setCustomFrom}
+                onCustomToChange={setCustomTo}
+                hideTimelineControl
+              />
+              <SalesReportsView
+                embedded
+                timeline={timeline}
+                customFrom={customFrom}
+                customTo={customTo}
+              />
+            </div>
+          )}
+
+          {financeTab === 'gst' && (
+            <div className="bg-white border-2 border-violet-300 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Calculator className="w-4 h-4 text-violet-700 shrink-0" />
+                  <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                    {lang === 'te' ? 'GST రిపోర్ట్‌లు' : 'GST Reports'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFinanceTab('summary')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'te' ? 'సారాంశం' : 'Summary'}</span>
+                </button>
+              </div>
+              <MonthlyGstReportsPanel />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SECTION 4: INCOME STATEMENT & PROFITABILITY LEDGER ==================== */}
+      {activeDashSection === 'income_statement' && isAdmin && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-start sm:justify-between gap-2 overflow-x-auto no-scrollbar">
+            <FinancialTimelineControl
+              value={timeline}
+              onChange={setTimeline}
+              customFrom={customFrom}
+              customTo={customTo}
+              onCustomFromChange={setCustomFrom}
+              onCustomToChange={setCustomTo}
+              lang={lang}
+            />
+          </div>
+          <div className="bg-white border-2 border-indigo-300 rounded-2xl p-4 sm:p-5">
+            <ProfitLossView
+              embedded
+              section="statement"
+              timeline={timeline}
+              customFrom={customFrom}
+              customTo={customTo}
+            />
           </div>
         </div>
-      )}
-
-      {/* ==================== SECTION 2: SALES REPORTS (STAFF) ==================== */}
-      {activeDashSection === 'sales_reports' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <SalesReportsView embedded />
-        </div>
-      )}
-
-      {/* ==================== SECTION 3: PROFIT & LOSS (FINANCIAL REPORTS) ==================== */}
-      {activeDashSection === 'profit_loss' && isAdmin && (
-        <MergedProfitLossPanel
-          onNavigate={onNavigate}
-          onOpenInventory={onOpenInventory}
-        />
       )}
     </div>
   );
