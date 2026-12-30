@@ -1180,138 +1180,165 @@ export function VetConsultantView({
         aria-label={t(lang, 'vetConsultantTitle')}
         className="bg-white border border-slate-200 rounded-2xl overflow-x-clip print:border-none print:shadow-none print:rounded-none"
       >
-        {/* Top Header: Vet Clinic Title at Top-Left, Unified Workspace Switcher (OPD, Online Consultation, Home/Farm Visit, IPD, Patients, Lab, Rx & Dose) on Right */}
-        <div className="px-3.5 sm:px-6 pt-3.5 pb-3 border-b border-slate-200 bg-white rounded-t-2xl print:hidden min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 min-w-0">
-            <div className="flex items-center justify-between gap-2 shrink-0">
-              <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
+        {/* Unified Header + Top-Right Stacked 3-Tab Card + Care Strip (matching Stock Inventory) */}
+        <div className="px-4 sm:px-6 pt-4 pb-3.5 border-b border-slate-200 bg-white space-y-3.5 rounded-t-2xl print:hidden min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0">
+              <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                 {lang === 'te' ? 'వెట్ క్లినిక్' : 'Vet Clinic'}
               </h1>
+              <span className="text-xs text-slate-500 font-mono-num tabular-nums">
+                {stats.inClinicCount} {lang === 'te' ? 'OPD' : 'OPD'} · {clinicSummary.activePatients}{' '}
+                {lang === 'te' ? 'రోగులు' : 'patients'} · {clinicLabReports.length}{' '}
+                {lang === 'te' ? 'ల్యాబ్' : 'labs'}
+              </span>
             </div>
 
-            {/* Unified Horizontal Tab Strip (smooth swipe on mobile, crisp wrap on desktop) */}
+            {/* Unified 3-Tab Top-Right Control: Patients, Lab, Rx & Dose (single-row on mobile and desktop) */}
             <div
               role="tablist"
-              aria-label={lang === 'te' ? 'వెట్ క్లినిక్ విభాగాలు' : 'Vet clinic workspace sections'}
-              className="flex flex-nowrap sm:flex-wrap xl:flex-nowrap items-center gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto max-w-full min-w-0"
+              aria-label={lang === 'te' ? 'క్లినికల్ టూల్స్' : 'Patients, Lab and Rx'}
+              className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0"
             >
-              {[...(navGroups[0]?.items || []), ...(navGroups[1]?.items || [])].map((item) => {
-                const Icon = item.icon;
-                const active = careSubMode === 'list' && clinicSection === item.id;
-                const tabPalette =
-                  item.id === 'opd'
-                    ? {
-                        active: 'bg-teal-600 text-white shadow-xs',
-                        idle: 'bg-white text-slate-800 hover:bg-teal-50/70',
-                        icon: 'text-teal-600',
-                      }
-                    : item.id === 'online'
-                      ? {
-                          active: 'bg-sky-600 text-white shadow-xs',
-                          idle: 'bg-white text-slate-800 hover:bg-sky-50/80',
-                          icon: 'text-sky-700',
-                        }
-                      : item.id === 'farm_visit'
-                        ? {
-                            active: 'bg-amber-600 text-white shadow-xs',
-                            idle: 'bg-white text-slate-800 hover:bg-amber-50/70',
-                            icon: 'text-amber-600',
-                          }
-                        : item.id === 'ipd'
-                          ? {
-                              active: 'bg-rose-600 text-white shadow-xs',
-                              idle: 'bg-white text-slate-800 hover:bg-rose-50/70',
-                              icon: 'text-rose-600',
-                            }
-                          : {
-                              active: 'bg-sky-700 text-white shadow-xs',
-                              idle: 'bg-white text-slate-800 hover:bg-sky-50/80',
-                              icon: 'text-sky-800',
-                            };
-                return (
-                  <button
-                    key={item.id}
-                    id={`vet-clinic-tab-${item.id}`}
-                    role="tab"
-                    aria-selected={active}
-                    aria-controls={`vet-clinic-panel-${item.id}`}
-                    type="button"
-                    onClick={() => switchClinicSection(item.id)}
-                    className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      active ? tabPalette.active : tabPalette.idle
-                    }`}
-                  >
-                    <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        active ? 'text-white' : tabPalette.icon
-                      }`}
-                    />
-                    <span className="truncate whitespace-nowrap">{item.label}</span>
-                    <span
-                      className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap shrink-0 ${
-                        active ? 'text-white/95' : 'text-slate-600'
-                      }`}
-                    >
-                      ({item.count})
-                    </span>
-                    {item.alertCount !== undefined && item.alertCount > 0 && (
-                      <span
-                        className={`font-mono-num tabular-nums text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                          active
-                            ? 'text-amber-200'
-                            : item.alertTone === 'rose'
-                              ? 'text-rose-700'
-                              : 'text-amber-700'
-                        }`}
-                      >
-                        · {item.alertCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+              <button
+                id="vet-clinic-tab-patients"
+                type="button"
+                role="tab"
+                aria-selected={careSubMode === 'list' && clinicSection === 'patients'}
+                aria-controls="vet-clinic-panel-patients"
+                onClick={() => switchClinicSection('patients')}
+                className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
+                  careSubMode === 'list' && clinicSection === 'patients'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <HeartPulse
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    careSubMode === 'list' && clinicSection === 'patients'
+                      ? 'text-slate-900'
+                      : 'text-slate-500'
+                  }`}
+                />
+                <span className="truncate">
+                  {lang === 'te' ? 'జంతువులు' : 'Patients'}
+                </span>
+                <span className="font-mono-num tabular-nums text-[11px] whitespace-nowrap hidden sm:inline text-slate-400">
+                  {clinicSummary.activePatients}
+                </span>
+              </button>
 
               <button
                 id="vet-clinic-tab-lab"
+                type="button"
                 role="tab"
                 aria-selected={careSubMode === 'lab'}
-                type="button"
                 onClick={() => {
                   setCareSubMode('lab');
                   setLabSourceLabel(null);
                 }}
-                className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                   careSubMode === 'lab'
-                    ? 'bg-violet-600 text-white shadow-xs'
-                    : 'bg-white text-slate-800 hover:bg-violet-50/70'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <FlaskConical
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    careSubMode === 'lab' ? 'text-white' : 'text-violet-600'
+                    careSubMode === 'lab' ? 'text-slate-900' : 'text-slate-500'
                   }`}
                 />
-                <span className="truncate whitespace-nowrap">
-                  {lang === 'te' ? 'ల్యాబ్' : 'Lab'}
-                </span>
+                <span className="truncate">{lang === 'te' ? 'ల్యాబ్' : 'Lab'}</span>
                 <span
-                  className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap shrink-0 ${
-                    careSubMode === 'lab' ? 'text-white/95' : 'text-slate-600'
+                  className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap hidden sm:inline ${
+                    clinicSummary.pendingLabs > 0 ? 'text-amber-700 font-bold' : 'text-slate-400'
                   }`}
                 >
-                  ({clinicLabReports.length})
+                  {clinicLabReports.length}
                 </span>
-                {clinicSummary.pendingLabs > 0 && (
-                  <span
-                    className={`font-mono-num tabular-nums text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                      careSubMode === 'lab' ? 'text-amber-200' : 'text-amber-700'
-                    }`}
-                  >
-                    · {clinicSummary.pendingLabs}
-                  </span>
-                )}
+              </button>
+
+              <button
+                id="vet-clinic-tab-rx"
+                type="button"
+                role="tab"
+                aria-selected={careSubMode === 'rx'}
+                onClick={() => setCareSubMode('rx')}
+                className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
+                  careSubMode === 'rx'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    careSubMode === 'rx' ? 'text-slate-900' : 'text-slate-500'
+                  }`}
+                />
+                <span className="truncate">
+                  {lang === 'te' ? 'Rx & డోస్' : 'Rx & Dose'}
+                </span>
               </button>
             </div>
+          </div>
+
+          {/* Full-Width Equal-Span Care Strip: OPD, Online Consultation, Home / Farm Visit, IPD */}
+          <div
+            role="tablist"
+            aria-label={lang === 'te' ? 'వెట్ క్లినిక్ విభాగాలు' : 'Vet clinic care sections'}
+            className="w-full max-w-full flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto touch-pan-x snap-x snap-mandatory no-scrollbar"
+          >
+            {(navGroups[0]?.items || []).map((item) => {
+              const Icon = item.icon;
+              const active = careSubMode === 'list' && clinicSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  id={`vet-clinic-tab-${item.id}`}
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`vet-clinic-panel-${item.id}`}
+                  type="button"
+                  onClick={() => switchClinicSection(item.id)}
+                  className={`flex-none xl:flex-1 min-w-max shrink-0 snap-start min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      active ? 'text-slate-900' : 'text-slate-500'
+                    }`}
+                  />
+                  <span className="whitespace-nowrap">{item.label}</span>
+                  <span
+                    className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap shrink-0 ${
+                      item.alertCount !== undefined && item.alertCount > 0 && item.alertTone === 'rose'
+                        ? 'text-rose-600 font-bold'
+                        : active
+                          ? 'text-slate-500'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                  {item.alertCount !== undefined && item.alertCount > 0 && (
+                    <span
+                      className={`font-mono-num tabular-nums text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'text-amber-200'
+                          : item.alertTone === 'rose'
+                            ? 'text-rose-700'
+                            : 'text-amber-700'
+                      }`}
+                    >
+                      · {item.alertCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1645,16 +1672,16 @@ export function VetConsultantView({
                                   key={tab.id}
                                   type="button"
                                   onClick={() => setOnlineChannelFilter(tab.id)}
-                                  className={`px-2.5 sm:px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                  className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                                     active
-                                      ? 'bg-sky-600 text-white shadow-xs'
-                                      : 'text-slate-700 hover:text-sky-900 hover:bg-white/80'
+                                      ? 'bg-white text-slate-900 shadow-xs'
+                                      : 'text-slate-600 hover:text-slate-900'
                                   }`}
                                 >
                                   {tab.label}{' '}
                                   <span
-                                    className={`font-mono-num tabular-nums text-[11px] sm:text-xs ${
-                                      active ? 'text-sky-100' : 'text-slate-500'
+                                    className={`font-mono-num tabular-nums text-[11px] ${
+                                      active ? 'text-slate-500' : 'text-slate-400'
                                     }`}
                                   >
                                     {tab.count}
@@ -1664,7 +1691,7 @@ export function VetConsultantView({
                             })}
                           </div>
                         ) : (
-                          <div className="inline-flex items-center gap-0.5 sm:gap-1 p-1 bg-gradient-to-r from-teal-50/90 via-cyan-50/60 to-teal-50/90 rounded-xl border border-teal-200/90 overflow-x-auto no-scrollbar max-w-full">
+                          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar max-w-full">
                             {(
                               [
                                 { id: 'all' as const, label: lang === 'te' ? 'అన్నీ' : 'All' },
@@ -1688,10 +1715,10 @@ export function VetConsultantView({
                                   key={tab.id}
                                   type="button"
                                   onClick={() => setStatusFilter(tab.id)}
-                                  className={`px-2.5 sm:px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                  className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                                     active
-                                      ? 'bg-teal-600 text-white shadow-xs'
-                                      : 'text-teal-950/75 hover:text-teal-950 hover:bg-white/85'
+                                      ? 'bg-white text-slate-900 shadow-xs'
+                                      : 'text-slate-600 hover:text-slate-900'
                                   }`}
                                 >
                                   {tab.label}
@@ -2788,7 +2815,7 @@ export function VetConsultantView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-700 hover:to-rose-700 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-60 transition-colors"
                 >
                   {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                   {editingItem ? 'Update Consultation' : 'Save Consultation'}

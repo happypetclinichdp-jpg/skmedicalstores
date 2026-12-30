@@ -606,7 +606,7 @@ export function DashboardWeeklyRevenueChart({
             </p>
           </div>
         ) : (
-          <div className="w-full h-[280px] sm:h-[310px] min-w-0">
+          <div className="w-full h-[280px] sm:h-[310px] min-w-0 chart-card-enter">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart
                 data={buckets}
@@ -637,53 +637,68 @@ export function DashboardWeeklyRevenueChart({
                   width={30}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(14, 165, 233, 0.06)' }}
+                  cursor={{ fill: 'rgba(14, 165, 233, 0.08)', radius: 6 }}
+                  wrapperStyle={{ zIndex: 30, outline: 'none' }}
                   content={({ active, payload }) => {
                     if (!active || !payload || payload.length === 0) return null;
                     const row = payload[0]?.payload as RevenueBucket | undefined;
                     if (!row) return null;
+                    const share = (val: number) =>
+                      row.totalRevenue > 0 ? `${Math.round((val / row.totalRevenue) * 100)}%` : '0%';
                     return (
-                      <div className="bg-white border border-slate-200 rounded-xl shadow-lg px-3.5 py-2.5 text-xs space-y-1.5 min-w-[225px]">
-                        <p className="font-bold text-slate-900 border-b border-slate-100 pb-1">
-                          {row.label}{' '}
-                          <span className="font-normal text-slate-500 font-mono-num">
-                            ({row.rangeLabel})
+                      <div className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200/90 border-t-[3px] border-t-sky-600 rounded-xl shadow-xl px-3.5 py-2.5 text-xs space-y-1.5 min-w-[240px]">
+                        <p className="font-bold text-slate-900 border-b border-slate-100 pb-1 flex items-center justify-between gap-2">
+                          <span>{row.label}</span>
+                          <span className="font-medium text-[11px] text-slate-500 font-mono-num bg-slate-100 px-1.5 py-0.5 rounded-md">
+                            {row.rangeLabel}
                           </span>
                         </p>
                         <div className="flex items-center justify-between gap-4">
                           <span className="flex items-center gap-1.5 text-slate-700">
-                            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
                             {isTe ? 'ఫార్మసీ' : 'Pharmacy'}
                           </span>
                           <span className="font-mono-num font-semibold text-emerald-700">
                             {formatCurrency(row.pharmacyRevenue)}
+                            <span className="text-[10px] font-normal text-slate-500 ml-1.5">
+                              {share(row.pharmacyRevenue)}
+                            </span>
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4">
                           <span className="flex items-center gap-1.5 text-slate-700">
-                            <span className="w-2.5 h-2.5 rounded-sm bg-sky-600 inline-block" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-sky-600 inline-block" />
                             {isTe ? 'కన్సల్టెన్సీ' : 'Consultancy'}
                           </span>
                           <span className="font-mono-num font-semibold text-sky-700">
                             {formatCurrency(row.consultancyRevenue)}
+                            <span className="text-[10px] font-normal text-slate-500 ml-1.5">
+                              {share(row.consultancyRevenue)}
+                            </span>
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4">
                           <span className="flex items-center gap-1.5 text-slate-700">
-                            <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
                             {isTe ? 'పెట్ స్టోర్స్' : 'Pet Stores'}
                           </span>
                           <span className="font-mono-num font-semibold text-amber-700">
                             {formatCurrency(row.petStoreRevenue)}
+                            <span className="text-[10px] font-normal text-slate-500 ml-1.5">
+                              {share(row.petStoreRevenue)}
+                            </span>
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4">
                           <span className="flex items-center gap-1.5 text-slate-700">
-                            <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" />
                             {isTe ? 'గ్రూమింగ్' : 'Grooming'}
                           </span>
                           <span className="font-mono-num font-semibold text-rose-700">
                             {formatCurrency(row.groomingRevenue)}
+                            <span className="text-[10px] font-normal text-slate-500 ml-1.5">
+                              {share(row.groomingRevenue)}
+                            </span>
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-100">
@@ -701,7 +716,7 @@ export function DashboardWeeklyRevenueChart({
                           </span>
                           <span className="font-mono-num">{row.rxCount}</span>
                         </div>
-                        <p className="text-[10.5px] text-slate-500 font-mono-num">
+                        <p className="text-[10.5px] text-slate-500 font-mono-num pt-0.5">
                           {row.invoiceCount} {isTe ? 'బిల్లులు' : 'bills'} · {row.consultCount}{' '}
                           {isTe ? 'కన్సల్ట్' : 'consults'} · {row.groomingCount}{' '}
                           {isTe ? 'గ్రూమింగ్' : 'groom'}
@@ -720,6 +735,11 @@ export function DashboardWeeklyRevenueChart({
                     fill="#10b981"
                     radius={focusedDept === 'pharmacy' ? [4, 4, 0, 0] : [0, 0, 0, 0]}
                     maxBarSize={38}
+                    isAnimationActive={true}
+                    animationBegin={40}
+                    animationDuration={680}
+                    animationEasing="ease-out"
+                    activeBar={{ fill: '#059669' }}
                   />
                 )}
                 {(focusedDept === 'all' || focusedDept === 'consultancy') && (
@@ -731,6 +751,11 @@ export function DashboardWeeklyRevenueChart({
                     fill="#0284c7"
                     radius={focusedDept === 'consultancy' ? [4, 4, 0, 0] : [0, 0, 0, 0]}
                     maxBarSize={38}
+                    isAnimationActive={true}
+                    animationBegin={110}
+                    animationDuration={680}
+                    animationEasing="ease-out"
+                    activeBar={{ fill: '#0369a1' }}
                   />
                 )}
                 {(focusedDept === 'all' || focusedDept === 'pet_store') && (
@@ -742,6 +767,11 @@ export function DashboardWeeklyRevenueChart({
                     fill="#f59e0b"
                     radius={focusedDept === 'pet_store' ? [4, 4, 0, 0] : [0, 0, 0, 0]}
                     maxBarSize={38}
+                    isAnimationActive={true}
+                    animationBegin={180}
+                    animationDuration={680}
+                    animationEasing="ease-out"
+                    activeBar={{ fill: '#d97706' }}
                   />
                 )}
                 {(focusedDept === 'all' || focusedDept === 'grooming') && (
@@ -753,6 +783,11 @@ export function DashboardWeeklyRevenueChart({
                     fill="#f43f5e"
                     radius={[4, 4, 0, 0]}
                     maxBarSize={38}
+                    isAnimationActive={true}
+                    animationBegin={250}
+                    animationDuration={680}
+                    animationEasing="ease-out"
+                    activeBar={{ fill: '#e11d48' }}
                   />
                 )}
                 {(focusedDept === 'all' || focusedDept === 'consultancy') && (
@@ -765,7 +800,11 @@ export function DashboardWeeklyRevenueChart({
                     strokeWidth={2}
                     strokeDasharray="4 3"
                     dot={{ r: 3.5, fill: '#7c3aed', strokeWidth: 0 }}
-                    activeDot={{ r: 5 }}
+                    activeDot={{ r: 5.5, fill: '#7c3aed', stroke: '#fff', strokeWidth: 2 }}
+                    isAnimationActive={true}
+                    animationBegin={320}
+                    animationDuration={850}
+                    animationEasing="ease-out"
                   />
                 )}
               </ComposedChart>

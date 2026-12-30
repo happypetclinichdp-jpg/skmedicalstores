@@ -520,11 +520,11 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
       aria-label={lang === 'te' ? 'గ్రూమింగ్' : 'Grooming'}
       className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
     >
-      {/* Clean Header + Top-Right Unified 3-Tab Switcher (matching Stock Inventory, Purchases, and Sales) */}
+      {/* Unified Header + Top-Right Stacked 3-Tab Card (matching Stock Inventory) */}
       <div className="px-4 sm:px-6 pt-4 pb-3.5 border-b border-slate-200 bg-white min-w-0">
         <div className="flex items-start sm:items-center justify-between gap-3">
           <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0 pt-0.5 sm:pt-0">
-            <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               {lang === 'te' ? 'గ్రూమింగ్' : 'Grooming'}
             </h1>
             <span className="text-xs text-slate-500 font-mono-num tabular-nums">
@@ -539,7 +539,7 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
             </span>
           </div>
 
-          {/* Unified 3-Tab Top-Right Control: Bookings, Packages, Book Grooming */}
+          {/* Unified 3-Tab Top-Right Control (stacked on mobile, horizontal on desktop) */}
           <div
             role="tablist"
             aria-label="Grooming sections"
@@ -550,7 +550,7 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
               role="tab"
               aria-selected={!showModal && activeSubTab === 'bookings'}
               onClick={() => setActiveSubTab('bookings')}
-              className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`h-9 sm:h-8 min-w-[126px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 !showModal && activeSubTab === 'bookings'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'bg-white text-slate-800 hover:bg-rose-50/70'
@@ -564,7 +564,7 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
               <span className="whitespace-nowrap">{lang === 'te' ? 'బుకింగ్‌లు' : 'Bookings'}</span>
               <span
                 className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
-                  !showModal && activeSubTab === 'bookings' ? 'text-white/90' : 'text-slate-500'
+                  !showModal && activeSubTab === 'bookings' ? 'text-white/90' : 'text-slate-500 font-bold'
                 }`}
               >
                 ({stats.total})
@@ -576,21 +576,21 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
               role="tab"
               aria-selected={!showModal && activeSubTab === 'packages'}
               onClick={() => setActiveSubTab('packages')}
-              className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`h-9 sm:h-8 min-w-[126px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 !showModal && activeSubTab === 'packages'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'bg-white text-slate-800 hover:bg-rose-50/70'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white text-slate-800 hover:bg-indigo-50/70'
               }`}
             >
               <ListChecks
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  !showModal && activeSubTab === 'packages' ? 'text-white' : 'text-rose-700'
+                  !showModal && activeSubTab === 'packages' ? 'text-white' : 'text-indigo-700'
                 }`}
               />
               <span className="whitespace-nowrap">{lang === 'te' ? 'ప్యాకేజీలు' : 'Packages'}</span>
               <span
                 className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
-                  !showModal && activeSubTab === 'packages' ? 'text-white/90' : 'text-slate-500'
+                  !showModal && activeSubTab === 'packages' ? 'text-white/90' : 'text-slate-500 font-bold'
                 }`}
               >
                 ({GROOMING_PACKAGES.length})
@@ -602,14 +602,14 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
               role="tab"
               aria-selected={showModal}
               onClick={() => openNewWithPackage(GROOMING_PACKAGES[1])}
-              className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`h-9 sm:h-8 min-w-[126px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 showModal
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-800 hover:bg-slate-50'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'bg-white text-slate-800 hover:bg-teal-50/70'
               }`}
             >
               <Plus
-                className={`w-3.5 h-3.5 shrink-0 ${showModal ? 'text-white' : 'text-rose-700'}`}
+                className={`w-3.5 h-3.5 shrink-0 ${showModal ? 'text-white' : 'text-teal-700'}`}
               />
               <span className="whitespace-nowrap">
                 {lang === 'te' ? 'గ్రూమింగ్ బుక్ చేయి' : 'Book Grooming'}
@@ -636,9 +636,9 @@ export function PetGroomingPanel({ onNotify }: PetGroomingPanelProps) {
                   role="tab"
                   aria-selected={statusFilter === tab.id}
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`flex-none sm:flex-1 min-w-max shrink-0 min-h-[36px] inline-flex items-center justify-center gap-1 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex-none sm:flex-1 min-w-max shrink-0 min-h-[42px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 px-3 text-xs font-semibold rounded-md transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                     statusFilter === tab.id
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-rose-600 text-white shadow-xs'
                       : 'text-slate-700 hover:text-slate-900 hover:bg-white/80'
                   }`}
                 >

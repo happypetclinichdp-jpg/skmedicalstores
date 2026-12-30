@@ -3,13 +3,11 @@ import {
   BookUser,
   Check,
   Copy,
-  DatabaseBackup,
   FilePlus2,
   FlaskConical,
   Keyboard,
   KeyRound,
   LayoutDashboard,
-  LayoutGrid,
   Loader2,
   LogOut,
   Menu,
@@ -48,10 +46,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { ConnectionStatusFooter } from './components/ConnectionStatusFooter';
 import { GuestVetCallPage } from './components/GuestVetCallPage';
 import { PetGroomingPanel } from './components/PetGroomingPanel';
-import {
-  InlineIndianLanguagePicker,
-  LanguageSelectorMenu,
-} from './components/LanguageSelectorMenu';
+import { LanguageSelectorMenu } from './components/LanguageSelectorMenu';
 import { t, TranslationKey } from './i18n/translations';
 import { AnimalPatient, AppTab, EmployeePermissions, SalesInvoice } from './types';
 import { PurchaseLineInput } from './utils/calculations';
@@ -143,14 +138,6 @@ const NAV_ITEMS: NavItem[] = [
     shortcutKey: 'm',
     adminOnly: true,
   },
-  {
-    id: 'backup',
-    labelKey: 'navBackup',
-    icon: DatabaseBackup,
-    accentClass: 'text-teal-700',
-    shortcutKey: 'y',
-    adminOnly: true,
-  },
 ];
 
 function isMacPlatform(): boolean {
@@ -187,7 +174,6 @@ function WorkspaceShell() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [pendingAdminTab, setPendingAdminTab] = useState<AdminSectionTab | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<SalesInvoice | null>(null);
   const [activeInvoiceOptions, setActiveInvoiceOptions] = useState<{
     format: 'a4' | 'thermal';
@@ -588,7 +574,7 @@ function WorkspaceShell() {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3.5 space-y-1">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3.5 space-y-1.5">
           {sidebarNavItems.map((item) => {
             const Icon = item.icon;
             const active = safeActiveTab === item.id;
@@ -598,15 +584,17 @@ function WorkspaceShell() {
               <button
                 key={item.id}
                 type="button"
+                data-active={active ? 'true' : 'false'}
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
                 title={`${t(lang, item.labelKey)} (${shortcutText})`}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-sm font-medium rounded-xl border transition-all cursor-pointer ${
+                className={`sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 text-sm font-medium rounded-xl border cursor-pointer ${
                   active ? theme.activeRow : theme.idleRow
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                    className={`sidebar-nav-icon w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       active ? theme.activeIconTile : theme.idleIconTile
                     }`}
                   >
@@ -738,7 +726,7 @@ function WorkspaceShell() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+            <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-1.5">
               {sidebarNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = safeActiveTab === item.id;
@@ -746,16 +734,19 @@ function WorkspaceShell() {
                 return (
                   <button
                     key={item.id}
+                    type="button"
+                    data-active={active ? 'true' : 'false'}
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-xl border transition-all ${
+                    className={`sidebar-nav-item w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-xl border cursor-pointer ${
                       active ? theme.activeRow : theme.idleRow
                     }`}
                   >
                     <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      className={`sidebar-nav-icon w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         active ? theme.activeIconTile : theme.idleIconTile
                       }`}
                     >
@@ -896,17 +887,17 @@ function WorkspaceShell() {
                   title={t(lang, 'navAdmin')}
                   aria-label={t(lang, 'navAdmin')}
                   aria-current={safeActiveTab === 'admin' ? 'page' : undefined}
-                  className={`lg:hidden rounded-xl p-0.5 border transition-colors shrink-0 cursor-pointer ${
+                  className={`lg:hidden rounded-lg p-0.5 border transition-colors shrink-0 cursor-pointer ${
                     safeActiveTab === 'admin'
-                      ? 'border-violet-600 ring-2 ring-violet-100 bg-violet-50'
-                      : 'border-slate-200 hover:border-violet-400'
+                      ? 'border-slate-900 bg-slate-50'
+                      : 'border-slate-200 hover:border-slate-400'
                   }`}
                 >
                   <img
                     src={shop.logoUrl || DEFAULT_LOGO_PATH}
                     alt={t(lang, 'navAdmin')}
                     referrerPolicy="no-referrer"
-                    className="w-11 h-11 rounded-lg object-cover"
+                    className="w-8 h-8 rounded-md object-cover"
                   />
                 </button>
               )}
@@ -976,7 +967,11 @@ function WorkspaceShell() {
         </header>
 
         {/* Active Module Viewport */}
-        <main className="flex-1 p-4 sm:p-6 pb-20 lg:pb-6 max-w-[1440px] w-full mx-auto">
+        <main
+          className={`flex-1 p-4 sm:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto ${
+            safeActiveTab === 'billing' ? 'pb-36' : 'pb-20'
+          }`}
+        >
           {safeActiveTab === 'dashboard' && (
             <DashboardView
               onNavigate={handleNavigateTab}
@@ -1064,106 +1059,6 @@ function WorkspaceShell() {
         <ConnectionStatusFooter lang={lang} />
       </div>
 
-      {/* Mobile Bottom Sheet Prompt for Additional Modules ("More") */}
-      {mobileMoreOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-40 flex items-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label={lang === 'te' ? 'మరిన్ని మాడ్యూల్స్' : 'More Modules'}
-        >
-          <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px]"
-            onClick={() => setMobileMoreOpen(false)}
-          />
-          <div className="relative w-full bg-white rounded-t-3xl border-t border-slate-200 shadow-2xl px-4 pt-3 pb-20 z-10 space-y-4">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 mx-auto" aria-hidden="true" />
-            <div className="flex items-center justify-between px-1">
-              <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
-                  {lang === 'te' ? 'త్వరిత నావిగేషన్' : 'Quick Menu'}
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  {lang === 'te' ? 'ఇతర విభాగాన్ని ఎంచుకోండి' : 'Jump to any clinic tool'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen(false)}
-                aria-label="Close quick menu"
-                className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {(() => {
-              const quickMenuItems = visibleNavItems.filter((item) => item.id === 'backup');
-              if (quickMenuItems.length === 0) return null;
-              return (
-                <div
-                  className={`grid gap-2.5 ${
-                    quickMenuItems.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
-                  }`}
-                >
-                  {quickMenuItems.map((item) => {
-                    const Icon = item.icon;
-                    const theme = MODULE_THEME_MAP[item.id];
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          handleNavigateTab(item.id);
-                          setMobileMoreOpen(false);
-                        }}
-                        className="flex items-center gap-3 p-3.5 rounded-2xl border-2 border-emerald-200/90 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-950 text-left transition-all active:scale-[0.98] cursor-pointer"
-                      >
-                        <span
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${theme.mobileActiveIconTile}`}
-                        >
-                          <Icon className="w-5 h-5" />
-                        </span>
-                        <div className="min-w-0">
-                          <span className="block text-[14px] font-bold truncate">
-                            {t(lang, item.labelKey)}
-                          </span>
-                          <span className="block text-[11px] font-medium text-emerald-800/80 truncate">
-                            {lang === 'te' ? 'క్లౌడ్ & ఫోన్ బ్యాకప్ & రిస్టోర్' : 'Cloud & Phone Backup & Restore'}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  setShowStaffSwitch(true);
-                }}
-                className="flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-slate-600" />
-                {t(lang, 'switchOperator')}
-              </button>
-
-              <InlineIndianLanguagePicker
-                lang={lang}
-                onSelect={(nextLang) => {
-                  setLang(nextLang);
-                  setMobileMoreOpen(false);
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Color-Coded Mobile Bottom Navigation Bar */}
       {(() => {
         const visibleIds = new Set(visibleNavItems.map((n) => n.id));
@@ -1200,98 +1095,58 @@ function WorkspaceShell() {
         ];
         const primaryBottomTabs = candidatePrimaryTabs
           .filter((item) => visibleIds.has(item.id))
-          .slice(0, 4);
-        const totalSlots = primaryBottomTabs.length + 1;
-        const gridColsClass =
-          totalSlots === 5
-            ? 'grid-cols-5'
-            : totalSlots === 4
-            ? 'grid-cols-4'
-            : 'grid-cols-3';
+          .slice(0, 5);
+        if (primaryBottomTabs.length === 0) return null;
 
-        const isSecondaryTabActive =
-          sidebarNavItems.some((item) => item.id === safeActiveTab) &&
-          !primaryBottomTabs.some((tItem) => tItem.id === safeActiveTab);
-        const moreActive = mobileMoreOpen || isSecondaryTabActive;
-        const activeSecondaryMeta = isSecondaryTabActive ? currentNavMeta : null;
-        const moreTheme = isSecondaryTabActive
-          ? MODULE_THEME_MAP[safeActiveTab]
-          : MODULE_THEME_MAP.purchases;
-        const MoreIcon = activeSecondaryMeta ? activeSecondaryMeta.icon : LayoutGrid;
+        const gridColsClass =
+          primaryBottomTabs.length === 5
+            ? 'grid-cols-5'
+            : primaryBottomTabs.length === 4
+            ? 'grid-cols-4'
+            : primaryBottomTabs.length === 3
+            ? 'grid-cols-3'
+            : primaryBottomTabs.length === 2
+            ? 'grid-cols-2'
+            : 'grid-cols-1';
 
         return (
           <nav
             aria-label="Mobile Bottom Navigation"
-            className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-6px_20px_rgba(15,23,42,0.08)] grid ${gridColsClass} h-[68px]`}
+            className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid ${gridColsClass} h-[64px]`}
           >
             {primaryBottomTabs.map((item) => {
               const Icon = item.icon;
-              const active = safeActiveTab === item.id && !mobileMoreOpen;
+              const active = safeActiveTab === item.id;
               const theme = MODULE_THEME_MAP[item.id];
               return (
                 <button
                   key={item.id}
                   type="button"
                   aria-current={active ? 'page' : undefined}
-                  onClick={() => {
-                    setMobileMoreOpen(false);
-                    setActiveTab(item.id);
-                  }}
-                  className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] transition-all duration-150 active:scale-95 cursor-pointer ${
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] transition-colors active:scale-95 cursor-pointer ${
                     active
-                      ? `${theme.mobileActiveBg} ${theme.mobileActive}`
-                      : 'text-slate-600 hover:bg-slate-50/70 font-medium'
+                      ? `${theme.mobileActive} font-semibold`
+                      : 'text-slate-500 hover:text-slate-800 font-medium'
                   }`}
                 >
                   {active && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-0 inset-x-2.5 h-[3px] rounded-b-full ${theme.mobileTopBar}`}
+                      className={`absolute top-0 inset-x-4 h-[2.5px] rounded-b-full ${theme.mobileTopBar}`}
                     />
                   )}
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 ${
-                      active ? theme.mobileActiveIconTile : theme.idleIconTile
+                  <Icon
+                    className={`w-[20px] h-[20px] transition-transform duration-150 ${
+                      active ? 'scale-105' : ''
                     }`}
-                  >
-                    <Icon className="w-[18px] h-[18px]" />
-                  </span>
+                  />
                   <span className="truncate max-w-full leading-none tracking-tight">
                     {item.label}
                   </span>
                 </button>
               );
             })}
-
-            <button
-              type="button"
-              aria-expanded={mobileMoreOpen}
-              onClick={() => setMobileMoreOpen((v) => !v)}
-              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] transition-all duration-150 active:scale-95 cursor-pointer ${
-                moreActive
-                  ? `${moreTheme.mobileActiveBg} ${moreTheme.mobileActive}`
-                  : 'text-slate-600 hover:bg-slate-50/70 font-medium'
-              }`}
-            >
-              {moreActive && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute top-0 inset-x-2.5 h-[3px] rounded-b-full ${moreTheme.mobileTopBar}`}
-                />
-              )}
-              <span
-                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 ${
-                  moreActive ? moreTheme.mobileActiveIconTile : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                <MoreIcon className="w-[18px] h-[18px]" />
-              </span>
-              <span className="truncate max-w-full leading-none tracking-tight">
-                {activeSecondaryMeta
-                  ? t(lang, activeSecondaryMeta.labelKey)
-                  : t(lang, 'navMoreShort')}
-              </span>
-            </button>
           </nav>
         );
       })()}

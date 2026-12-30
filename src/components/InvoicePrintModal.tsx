@@ -1,11 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Download,
-  Flag,
   MessageCircle,
-  MessageSquarePlus,
   Printer,
   RotateCcw,
   X,
@@ -15,7 +13,6 @@ import { formatCurrency, formatDateShort } from '../utils/calculations';
 import { buildWhatsAppInvoiceText, downloadSalesInvoicePDF } from '../utils/exportUtils';
 import { createSalesReturn } from '../services/shopService';
 import { useShop } from '../context/ShopContext';
-import { QuickFeedbackForm, SatisfactionBadge } from './FeedbackModule';
 
 const DEFAULT_LOGO_PATH = '/src/assets/images/sk_vet_logo_1795198075347.jpg';
 
@@ -40,7 +37,7 @@ export function InvoicePrintModal({
   autoPrint = false,
   onClose,
 }: Props) {
-  const { operator, isAdmin, lang, customerFeedback } = useShop();
+  const { operator, isAdmin, lang } = useShop();
   const [format, setFormat] = useState<'a4' | 'thermal'>(initialFormat);
   const [copyType, setCopyType] = useState<'CUSTOMER COPY' | 'SHOP COPY'>('CUSTOMER COPY');
   const [copiedWa, setCopiedWa] = useState(false);
@@ -60,17 +57,6 @@ export function InvoicePrintModal({
     }, 180);
     return () => window.clearTimeout(timer);
   }, [autoPrint, invoice.id, initialFormat]);
-
-  // Post-sale interaction feedback state
-  const linkedCustomer = useMemo(
-    () => (invoice.customerId ? customers.find((c) => c.id === invoice.customerId) || null : null),
-    [customers, invoice.customerId]
-  );
-  const existingFeedback = useMemo(
-    () => customerFeedback.filter((f) => f.saleId === invoice.id),
-    [customerFeedback, invoice.id]
-  );
-  const [showFeedbackPanel, setShowFeedbackPanel] = useState(() => Boolean(invoice.customerId));
 
   // Sales return state
   const [showReturnPanel, setShowReturnPanel] = useState(false);
@@ -218,21 +204,6 @@ export function InvoicePrintModal({
             >
               {copiedWa ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
-            {linkedCustomer && (
-              <button
-                type="button"
-                onClick={() => setShowFeedbackPanel((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border whitespace-nowrap cursor-pointer ${
-                  showFeedbackPanel
-                    ? 'bg-sky-600 text-white border-sky-600'
-                    : 'text-sky-800 bg-sky-50 hover:bg-sky-100 border-sky-200'
-                }`}
-              >
-                <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
-                {lang === 'te' ? 'ఫీడ్‌బ్యాక్' : 'Feedback'}
-                {existingFeedback.length > 0 && ` (${existingFeedback.length})`}
-              </button>
-            )}
             {canReturn && (
               <button
                 onClick={() => setShowReturnPanel((v) => !v)}
@@ -251,50 +222,6 @@ export function InvoicePrintModal({
             </button>
           </div>
         </div>
-
-        {/* Post-Sale Staff Feedback Panel (no-print) */}
-        {showFeedbackPanel && linkedCustomer && operator && (
-          <div className="no-print mx-5 mt-4 space-y-2">
-            {existingFeedback.length > 0 && (
-              <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-emerald-950">
-                    {lang === 'te'
-                      ? 'ఈ బిల్లు కోసం నమోదు చేసిన ఫీడ్‌బ్యాక్:'
-                      : 'Logged Feedback for this Interaction:'}
-                  </span>
-                  <span className="text-[11px] text-emerald-700">
-                    {lang === 'te' ? 'కస్టమర్ ప్రొఫైల్‌లో కనిపిస్తుంది' : 'Visible on customer profile'}
-                  </span>
-                </div>
-                {existingFeedback.map((fb) => (
-                  <div key={fb.id} className="flex flex-wrap items-center gap-2 text-slate-800">
-                    <SatisfactionBadge level={fb.satisfaction} lang={lang} compact />
-                    {fb.followUpNeeded && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-md">
-                        <Flag className="w-2.5 h-2.5" />
-                        {lang === 'te' ? 'ఫాలో-అప్' : 'Follow-up'}
-                      </span>
-                    )}
-                    {fb.note && <span>{fb.note}</span>}
-                    <span className="text-[11px] text-slate-500">— {fb.loggedByName}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <QuickFeedbackForm
-              shop={shop}
-              operator={operator}
-              customerId={linkedCustomer.id}
-              customerName={linkedCustomer.name}
-              saleId={invoice.id}
-              invoiceNumber={invoice.invoiceNumber}
-              lang={lang}
-              compact
-            />
-          </div>
-        )}
 
         {/* Return / Credit Note Inline Form */}
         {returnSuccess && (

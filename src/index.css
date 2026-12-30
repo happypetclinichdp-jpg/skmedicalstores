@@ -126,11 +126,347 @@
   animation: alert-ring-orange 2.1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+@keyframes chart-tooltip-in {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes chart-card-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes chart-bar-grow-x {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.chart-tooltip-pop {
+  animation: chart-tooltip-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.chart-card-enter {
+  animation: chart-card-enter 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.chart-row-bar {
+  transform-origin: left center;
+  animation: chart-bar-grow-x 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pie-slice-smooth {
+  transition:
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.summary-card-hover {
+  position: relative;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, box-shadow;
+}
+
+.summary-card-hover:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow:
+    0 12px 24px -10px rgba(15, 23, 42, 0.16),
+    0 4px 10px -4px rgba(15, 23, 42, 0.08);
+  z-index: 10;
+}
+
+.summary-card-hover:active {
+  transform: translateY(-1px) scale(1.005);
+}
+
+.summary-tile-hover {
+  position: relative;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, box-shadow;
+}
+
+.summary-tile-hover:hover {
+  transform: scale(1.015);
+  box-shadow:
+    0 10px 22px -10px rgba(15, 23, 42, 0.16),
+    0 3px 8px -3px rgba(15, 23, 42, 0.08);
+  z-index: 10;
+}
+
+@keyframes sidebar-active-pop {
+  0% {
+    transform: scale(0.975);
+  }
+  55% {
+    transform: scale(1.022);
+  }
+  100% {
+    transform: scale(1.012);
+  }
+}
+
+.sidebar-nav-item {
+  position: relative;
+  transform-origin: center left;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, box-shadow;
+}
+
+.sidebar-nav-item:hover:not([data-active='true']) {
+  transform: translateX(2px) scale(1.012);
+  box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.09);
+}
+
+.sidebar-nav-item:active {
+  transform: scale(0.985);
+}
+
+.sidebar-nav-item[data-active='true'] {
+  transform: scale(1.012);
+  box-shadow:
+    0 6px 16px -6px rgba(15, 23, 42, 0.16),
+    0 2px 6px -2px rgba(15, 23, 42, 0.08);
+  animation: sidebar-active-pop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  z-index: 1;
+}
+
+.sidebar-nav-icon {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sidebar-nav-item:hover .sidebar-nav-icon {
+  transform: scale(1.06);
+}
+
+.sidebar-nav-item[data-active='true'] .sidebar-nav-icon {
+  transform: scale(1.08);
+}
+
+@keyframes finance-card-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.finance-view-enter {
+  animation: finance-card-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.finance-card-stagger > * {
+  animation: finance-card-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.finance-card-stagger > *:nth-child(1) {
+  animation-delay: 20ms;
+}
+.finance-card-stagger > *:nth-child(2) {
+  animation-delay: 65ms;
+}
+.finance-card-stagger > *:nth-child(3) {
+  animation-delay: 110ms;
+}
+.finance-card-stagger > *:nth-child(4) {
+  animation-delay: 155ms;
+}
+.finance-card-stagger > *:nth-child(5) {
+  animation-delay: 200ms;
+}
+.finance-card-stagger > *:nth-child(6) {
+  animation-delay: 245ms;
+}
+.finance-card-stagger > *:nth-child(7) {
+  animation-delay: 290ms;
+}
+.finance-card-stagger > *:nth-child(8) {
+  animation-delay: 335ms;
+}
+
+@keyframes wa-btn-pop {
+  0% {
+    transform: scale(0.88);
+  }
+  42% {
+    transform: scale(1.18);
+  }
+  72% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes wa-celebrate-ring {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+@keyframes wa-check-draw {
+  0% {
+    stroke-dashoffset: 24;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes wa-spark-burst {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--spark-angle)) translateY(0) scale(0.4);
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--spark-angle)) translateY(-22px) scale(0);
+  }
+}
+
+.wa-btn-celebrate {
+  animation: wa-btn-pop 440ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.wa-celebrate-ring {
+  animation: wa-celebrate-ring 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.wa-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: wa-check-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.wa-spark-dot {
+  animation: wa-spark-burst 580ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes invoice-ring-rose {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(225, 29, 72, 0);
+  }
+}
+
+@keyframes invoice-ring-amber {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0);
+  }
+}
+
+@keyframes invoice-dot-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.invoice-badge-pulse-rose {
+  animation: invoice-ring-rose 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.invoice-badge-pulse-amber {
+  animation: invoice-ring-amber 2.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.invoice-dot-pulse {
+  animation: invoice-dot-pulse 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .alert-badge-pulse-rose,
   .alert-badge-pulse-amber,
-  .alert-badge-pulse-orange {
+  .alert-badge-pulse-orange,
+  .chart-tooltip-pop,
+  .chart-card-enter,
+  .chart-row-bar,
+  .sidebar-nav-item[data-active='true'],
+  .finance-view-enter,
+  .finance-card-stagger > *,
+  .wa-btn-celebrate,
+  .wa-celebrate-ring,
+  .wa-check-path,
+  .invoice-badge-pulse-rose,
+  .invoice-badge-pulse-amber,
+  .invoice-dot-pulse {
     animation: none;
+  }
+  .wa-celebrate-ring,
+  .wa-spark-dot {
+    display: none;
+  }
+  .pie-slice-smooth,
+  .summary-card-hover,
+  .summary-tile-hover,
+  .sidebar-nav-item,
+  .sidebar-nav-icon {
+    transition: none;
+  }
+  .summary-card-hover:hover,
+  .summary-card-hover:active,
+  .summary-tile-hover:hover,
+  .sidebar-nav-item:hover:not([data-active='true']),
+  .sidebar-nav-item:active,
+  .sidebar-nav-item[data-active='true'],
+  .sidebar-nav-item:hover .sidebar-nav-icon,
+  .sidebar-nav-item[data-active='true'] .sidebar-nav-icon {
+    transform: none;
   }
 }
 
@@ -148,7 +484,9 @@
   #printable-patient-history,
   #printable-patient-history *,
   #printable-vaccination-stickers,
-  #printable-vaccination-stickers * {
+  #printable-vaccination-stickers *,
+  #printable-reminder-report,
+  #printable-reminder-report * {
     visibility: visible;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -161,13 +499,16 @@
   #printable-barcode-labels,
   #printable-prescription,
   #printable-patient-history,
-  #printable-vaccination-stickers {
+  #printable-vaccination-stickers,
+  #printable-reminder-report {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     margin: 0;
     padding: 0;
+    max-height: none !important;
+    overflow: visible !important;
     background: #ffffff !important;
     box-shadow: none !important;
     border: none !important;

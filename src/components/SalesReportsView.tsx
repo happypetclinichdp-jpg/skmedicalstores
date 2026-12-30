@@ -13,10 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import {
-  Area,
-  AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
+  Pie,
+  PieChart,
+  PieSectorShapeProps,
   ResponsiveContainer,
+  Sector,
   Tooltip,
   XAxis,
   YAxis,
@@ -33,6 +37,7 @@ import {
   getTimelinePdfLabel,
   resolveTimelineDates,
 } from './FinancialTimelineControl';
+import { AnimatedNumber } from './AnimatedNumber';
 
 type BreakdownTab = 'product' | 'category' | 'employee' | 'customer';
 
@@ -65,6 +70,7 @@ export function SalesReportsView({
   const [tab, setTab] = useState<BreakdownTab>('product');
   const [searchQuery, setSearchQuery] = useState('');
   const [pdfNotice, setPdfNotice] = useState('');
+  const [hoveredPayMode, setHoveredPayMode] = useState<string | null>(null);
 
   const isTimelineControlled = controlledTimeline !== undefined;
   const activeTimeline = controlledTimeline ?? localTimeline;
@@ -372,56 +378,82 @@ export function SalesReportsView({
   ];
 
   return (
-    <div className="space-y-5">
-      {/* Header + Export Controls (+ Uniform Timeline when standalone) */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h3 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
-            {embedded
-              ? lang === 'te'
-                ? 'అమ్మకాలు & వివరాలు'
-                : 'Sales & Breakdown'
-              : t(lang, 'navSalesReports')}
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5 font-mono-num">
+    <div className="space-y-4">
+      {/* Standalone Header + Export Controls (hidden title when embedded, matching Cash Flow) */}
+      {!embedded ? (
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900">
+              {t(lang, 'navSalesReports')}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5 font-mono-num">
+              {formatDateShort(startISO)} – {formatDateShort(endISO)} · {summary.invoices}{' '}
+              {lang === 'te' ? 'బిల్లులు' : 'invoices'}
+              {summary.returnsCount > 0
+                ? ` · ${summary.returnsCount} ${lang === 'te' ? 'రిటర్న్స్' : 'returns'}`
+                : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!isTimelineControlled && (
+              <FinancialTimelineControl
+                value={activeTimeline}
+                onChange={setLocalTimeline}
+                customFrom={activeFromDate}
+                customTo={activeToDate}
+                onCustomFromChange={setLocalFromDate}
+                onCustomToChange={setLocalToDate}
+                lang={lang}
+              />
+            )}
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'te' ? 'ఎక్సెల్' : 'Export Excel'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{lang === 'te' ? 'PDF డౌన్‌లోడ్' : 'Download PDF'}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500 font-mono-num">
             {formatDateShort(startISO)} – {formatDateShort(endISO)} · {summary.invoices}{' '}
             {lang === 'te' ? 'బిల్లులు' : 'invoices'}
             {summary.returnsCount > 0
               ? ` · ${summary.returnsCount} ${lang === 'te' ? 'రిటర్న్స్' : 'returns'}`
               : ''}
           </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'te' ? 'ఎక్సెల్' : 'Excel'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{lang === 'te' ? 'PDF' : 'PDF'}</span>
+            </button>
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {!isTimelineControlled && (
-            <FinancialTimelineControl
-              value={activeTimeline}
-              onChange={setLocalTimeline}
-              customFrom={activeFromDate}
-              customTo={activeToDate}
-              onCustomFromChange={setLocalFromDate}
-              onCustomToChange={setLocalToDate}
-              lang={lang}
-            />
-          )}
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{lang === 'te' ? 'ఎక్సెల్' : 'Export Excel'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportPDF}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{lang === 'te' ? 'PDF డౌన్‌లోడ్' : 'Download PDF'}</span>
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* PDF Download Confirmation */}
       {pdfNotice && (
@@ -441,58 +473,66 @@ export function SalesReportsView({
         </div>
       )}
 
-      {/* Executive 4-Column KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200/80 border border-slate-200/90 rounded-xl overflow-hidden">
-        <div className="bg-white p-4 sm:p-5 flex flex-col justify-between">
+      {/* 4 Compact KPI Tiles (matching Cash Flow tab design) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 finance-card-stagger">
+        <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 summary-card-hover">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-semibold text-emerald-800">
               {lang === 'te' ? 'నికర అమ్మకాలు' : 'Net Sales'}
             </span>
             <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
           </div>
-          <div className="mt-2.5 font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            {formatCurrency(summary.netSales)}
-          </div>
-          <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
+          <p className="mt-1.5 font-mono-num tabular-nums text-xl font-bold text-emerald-950">
+            <AnimatedNumber value={summary.netSales} format={formatCurrency} />
+          </p>
+          <p className="mt-0.5 text-[11px] font-mono-num text-emerald-700">
             {summary.invoices} {lang === 'te' ? 'బిల్లులు' : 'bills'} · Avg {formatCompactINR(summary.avgBill)}
-          </div>
+          </p>
         </div>
 
-        <div className="bg-white p-4 sm:p-5 flex flex-col justify-between">
+        <div className="bg-teal-50/80 border border-teal-300 rounded-xl p-3.5 summary-card-hover">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-semibold text-teal-800">
               {lang === 'te' ? 'వసూలైన మొత్తం' : 'Collected'}
             </span>
-            <Wallet className="w-4 h-4 text-indigo-600 shrink-0" />
+            <Wallet className="w-4 h-4 text-teal-700 shrink-0" />
           </div>
-          <div className="mt-2.5 font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight text-emerald-700">
-            {formatCurrency(summary.totalCollected)}
-          </div>
-          <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
-            {summary.collectionRate}% {lang === 'te' ? 'వసూలు రేటు' : 'collection'} · GST{' '}
-            {formatCompactINR(summary.totalGst)}
-          </div>
+          <p className="mt-1.5 font-mono-num tabular-nums text-xl font-bold text-teal-950">
+            <AnimatedNumber value={summary.totalCollected} format={formatCurrency} />
+          </p>
+          <p className="mt-0.5 text-[11px] font-mono-num text-teal-700">
+            {summary.collectionRate}% {lang === 'te' ? 'వసూలు' : 'collected'} · GST {formatCompactINR(summary.totalGst)}
+          </p>
         </div>
 
-        <div className="bg-white p-4 sm:p-5 flex flex-col justify-between">
+        <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 summary-card-hover">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-semibold text-amber-800">
               {lang === 'te' ? 'అమ్మకాల రిటర్న్స్' : 'Sales Returns'}
             </span>
             <RotateCcw className="w-4 h-4 text-amber-600 shrink-0" />
           </div>
-          <div className="mt-2.5 font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            {formatCurrency(summary.totalReturns)}
-          </div>
-          <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
-            {summary.returnsCount} {lang === 'te' ? 'రిటర్న్ ఎంట్రీలు' : 'entries'} · Gross{' '}
-            {formatCompactINR(summary.grossSales)}
-          </div>
+          <p className="mt-1.5 font-mono-num tabular-nums text-xl font-bold text-amber-950">
+            <AnimatedNumber value={summary.totalReturns} format={formatCurrency} />
+          </p>
+          <p className="mt-0.5 text-[11px] font-mono-num text-amber-800">
+            {summary.returnsCount} {lang === 'te' ? 'రిటర్న్స్' : 'entries'} · Gross {formatCompactINR(summary.grossSales)}
+          </p>
         </div>
 
-        <div className="bg-white p-4 sm:p-5 flex flex-col justify-between">
+        <div
+          className={`border rounded-xl p-3.5 summary-card-hover ${
+            summary.totalDue > 0
+              ? 'bg-rose-50/70 border-rose-200'
+              : 'bg-slate-50/80 border-slate-200'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
+            <span
+              className={`text-xs font-semibold ${
+                summary.totalDue > 0 ? 'text-rose-800' : 'text-slate-600'
+              }`}
+            >
               {lang === 'te' ? 'బాకీ మొత్తం' : 'Credit Due'}
             </span>
             <AlertCircle
@@ -501,14 +541,18 @@ export function SalesReportsView({
               }`}
             />
           </div>
-          <div
-            className={`mt-2.5 font-mono-num tabular-nums text-xl sm:text-2xl font-bold tracking-tight ${
-              summary.totalDue > 0 ? 'text-rose-600' : 'text-slate-900'
+          <p
+            className={`mt-1.5 font-mono-num tabular-nums text-xl font-bold ${
+              summary.totalDue > 0 ? 'text-rose-900' : 'text-slate-900'
             }`}
           >
-            {formatCurrency(summary.totalDue)}
-          </div>
-          <div className="mt-1.5 text-xs text-slate-500">
+            <AnimatedNumber value={summary.totalDue} format={formatCurrency} />
+          </p>
+          <p
+            className={`mt-0.5 text-[11px] ${
+              summary.totalDue > 0 ? 'text-rose-700' : 'text-slate-500'
+            }`}
+          >
             {summary.totalDue > 0
               ? lang === 'te'
                 ? 'కస్టమర్ వసూలు పెండింగ్'
@@ -516,23 +560,23 @@ export function SalesReportsView({
               : lang === 'te'
                 ? 'అన్నీ చెల్లించబడ్డాయి'
                 : 'All invoices settled'}
-          </div>
+          </p>
         </div>
       </div>
 
-      {/* 30-Day Revenue Trend + Payment Split & Highlights */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* 30-Day Revenue Trend (8 cols) */}
-        <div className="xl:col-span-8 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+      {/* 30-Day Sales Bar Chart + Payment Mode Pie Chart */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        {/* 30-Day Revenue Bar Chart (7 cols) */}
+        <div className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 chart-card-enter">
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
             <div>
               <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
-                {lang === 'te' ? 'అమ్మకాల ధోరణి (చివరి 30 రోజులు)' : 'Sales Trend (Last 30 Days)'}
+                {lang === 'te' ? 'అమ్మకాల బార్ చార్ట్ (చివరి 30 రోజులు)' : 'Sales Revenue (Last 30 Days)'}
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
                 {lang === 'te'
-                  ? '5-రోజుల ఆదాయ వేగం మరియు బిల్లుల సంఖ్య'
-                  : '5-day rolling revenue trajectory and bill volume'}
+                  ? '5-రోజుల ఆదాయం మరియు బిల్లుల సంఖ్య'
+                  : '5-day revenue bars and invoice volume'}
               </p>
             </div>
             <div className="text-xs text-slate-500 font-mono-num">
@@ -545,17 +589,11 @@ export function SalesReportsView({
 
           <div className="h-[250px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 8, right: 10, left: -10, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="salesTrendGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#059669" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#059669" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
+              <BarChart data={chartData} margin={{ top: 8, right: 10, left: -10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#64748B' }}
+                  tick={{ fontSize: 11, fill: '#334155', fontWeight: 500 }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -566,25 +604,26 @@ export function SalesReportsView({
                   tickFormatter={formatCompactINR}
                 />
                 <Tooltip
-                  cursor={{ stroke: '#94A3B8', strokeDasharray: '3 3' }}
+                  cursor={{ fill: 'rgba(5, 150, 105, 0.08)', radius: 6 }}
+                  wrapperStyle={{ zIndex: 30, outline: 'none' }}
                   content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const row = payload[0]?.payload;
                     if (!row) return null;
                     return (
-                      <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[180px]">
+                      <div className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200 border-t-[3px] border-t-emerald-600 rounded-xl shadow-xl p-3 text-xs min-w-[180px]">
                         <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
                           {row.rangeLabel}
                         </div>
                         <div className="space-y-1 font-mono-num tabular-nums">
                           <div className="flex justify-between gap-4">
-                            <span className="text-slate-600">Revenue</span>
+                            <span className="font-sans text-slate-600">Revenue</span>
                             <span className="font-bold text-emerald-700">
                               {formatCurrency(row.sales)}
                             </span>
                           </div>
                           <div className="flex justify-between gap-4">
-                            <span className="text-slate-600">Invoices</span>
+                            <span className="font-sans text-slate-600">Invoices</span>
                             <span className="font-semibold text-slate-900">{row.bills}</span>
                           </div>
                         </div>
@@ -592,64 +631,190 @@ export function SalesReportsView({
                     );
                   }}
                 />
-                <Area
-                  type="monotone"
+                <Bar
                   dataKey="sales"
-                  stroke="#059669"
-                  strokeWidth={2.2}
-                  fill="url(#salesTrendGradient)"
-                  activeDot={{ r: 5, fill: '#059669', strokeWidth: 2, stroke: '#fff' }}
+                  fill="#059669"
+                  radius={[6, 6, 0, 0]}
+                  barSize={32}
+                  isAnimationActive={true}
+                  animationBegin={80}
+                  animationDuration={750}
+                  animationEasing="ease-out"
+                  activeBar={{ fill: '#047857', stroke: '#065F46', strokeWidth: 1 }}
                 />
-              </AreaChart>
+              </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Payment Split & Period Highlights (4 cols) */}
-        <div className="xl:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-5">
+        {/* Payment Mode Pie Chart & Highlights (5 cols) */}
+        <div className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3 chart-card-enter">
           <div>
             <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
-              {lang === 'te' ? 'చెల్లింపు విధానాలు' : 'Payment Mode Split'}
+              {lang === 'te' ? 'చెల్లింపు విధానాలు (పై చార్ట్)' : 'Payment Mode Split'}
             </h4>
             <p className="text-xs text-slate-500 mt-0.5">
               {lang === 'te' ? 'ఎంచుకున్న కాలం ఆధారంగా' : 'Share of gross sales in selected period'}
             </p>
-
-            <div className="mt-4 space-y-3">
-              {summary.paymentModes.map((pm) => {
-                const pct =
-                  summary.grossSales > 0 ? Math.round((pm.amount / summary.grossSales) * 100) : 0;
-                return (
-                  <div key={pm.mode} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="inline-flex items-center gap-2 font-semibold text-slate-700">
-                        <span className={`w-2 h-2 rounded-full ${pm.dotClass}`} />
-                        {pm.mode}
-                      </span>
-                      <span className="font-mono-num tabular-nums">
-                        <span className="font-semibold text-slate-900">
-                          {formatCurrency(pm.amount)}
-                        </span>
-                        <span className="text-slate-600 ml-2">{pct}%</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${pm.barClass} transition-all duration-300`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
 
-          {/* Top Performers */}
-          <div className="border-t border-slate-100 pt-3.5 space-y-2 text-xs">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-              {lang === 'te' ? 'అగ్ర గణాంకాలు' : 'Period Highlights'}
-            </div>
+          {(() => {
+            const pieModes = summary.paymentModes
+              .map((pm) => ({
+                ...pm,
+                color:
+                  pm.mode === 'Cash'
+                    ? '#059669'
+                    : pm.mode === 'UPI'
+                      ? '#4F46E5'
+                      : pm.mode === 'Credit'
+                        ? '#E11D48'
+                        : '#D97706',
+              }))
+              .filter((pm) => pm.amount > 0);
+            const hoveredRow = hoveredPayMode
+              ? pieModes.find((pm) => pm.mode === hoveredPayMode) || null
+              : null;
+
+            if (pieModes.length === 0) {
+              return (
+                <div className="h-[190px] flex items-center justify-center text-xs text-slate-500">
+                  {lang === 'te' ? 'అమ్మకాలు నమోదు కాలేదు.' : 'No sales recorded in this period.'}
+                </div>
+              );
+            }
+
+            return (
+              <div className="flex flex-col sm:flex-row xl:flex-col items-center gap-3">
+                <div className="relative h-[180px] w-full max-w-[210px] shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart onMouseLeave={() => setHoveredPayMode(null)}>
+                      <Pie
+                        data={pieModes}
+                        dataKey="amount"
+                        nameKey="mode"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={52}
+                        outerRadius={73}
+                        paddingAngle={2.5}
+                        strokeWidth={0}
+                        isAnimationActive={true}
+                        animationBegin={100}
+                        animationDuration={800}
+                        animationEasing="ease-out"
+                        shape={(props: PieSectorShapeProps) => {
+                          const row = pieModes[props.index];
+                          const isHovered = hoveredPayMode !== null && row?.mode === hoveredPayMode;
+                          const isDimmed = hoveredPayMode !== null && !isHovered;
+                          return (
+                            <g
+                              className="pie-slice-smooth cursor-pointer"
+                              style={{ opacity: isDimmed ? 0.38 : 1 }}
+                              onMouseEnter={() => row && setHoveredPayMode(row.mode)}
+                              onMouseLeave={() => setHoveredPayMode(null)}
+                            >
+                              {isHovered && (
+                                <Sector
+                                  cx={props.cx}
+                                  cy={props.cy}
+                                  innerRadius={props.innerRadius}
+                                  outerRadius={Number(props.outerRadius || 73) + 8}
+                                  startAngle={props.startAngle}
+                                  endAngle={props.endAngle}
+                                  fill={row.color}
+                                  fillOpacity={0.18}
+                                />
+                              )}
+                              <Sector
+                                cx={props.cx}
+                                cy={props.cy}
+                                innerRadius={isHovered ? Number(props.innerRadius || 52) - 2 : props.innerRadius}
+                                outerRadius={isHovered ? Number(props.outerRadius || 73) + 5 : props.outerRadius}
+                                startAngle={props.startAngle}
+                                endAngle={props.endAngle}
+                                fill={row?.color || '#059669'}
+                              />
+                            </g>
+                          );
+                        }}
+                      />
+                      <Tooltip
+                        wrapperStyle={{ zIndex: 30, outline: 'none' }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const row = payload[0]?.payload as {
+                            mode: string;
+                            amount: number;
+                            color: string;
+                          };
+                          if (!row) return null;
+                          const pct =
+                            summary.grossSales > 0
+                              ? round2((row.amount / summary.grossSales) * 100)
+                              : 0;
+                          return (
+                            <div className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200 border-t-[3px] border-t-emerald-600 rounded-xl shadow-xl p-2.5 text-xs min-w-[155px]">
+                              <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-slate-100">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full"
+                                    style={{ backgroundColor: row.color }}
+                                  />
+                                  {row.mode}
+                                </span>
+                                <span className="font-mono-num font-bold text-emerald-700">{pct}%</span>
+                              </div>
+                              <div className="font-mono-num font-bold text-slate-900 text-right">
+                                {formatCurrency(row.amount)}
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-2 text-center">
+                    <span className="text-[11px] font-medium text-slate-500 truncate max-w-[90px]">
+                      {hoveredRow ? hoveredRow.mode : 'Gross'}
+                    </span>
+                    <span className="font-mono-num tabular-nums text-sm font-bold text-slate-900 mt-0.5">
+                      {formatCompactINR(hoveredRow ? hoveredRow.amount : summary.grossSales)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="w-full space-y-1" onMouseLeave={() => setHoveredPayMode(null)}>
+                  {pieModes.map((pm) => {
+                    const pct =
+                      summary.grossSales > 0 ? Math.round((pm.amount / summary.grossSales) * 100) : 0;
+                    const active = hoveredPayMode === pm.mode;
+                    return (
+                      <div
+                        key={pm.mode}
+                        onMouseEnter={() => setHoveredPayMode(pm.mode)}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                          active ? 'bg-slate-100' : 'hover:bg-slate-50'
+                        } ${hoveredPayMode && !active ? 'opacity-55' : 'opacity-100'}`}
+                      >
+                        <span className="inline-flex items-center gap-2 font-medium text-slate-800">
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${pm.dotClass}`} />
+                          {pm.mode}
+                        </span>
+                        <span className="font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                          {formatCurrency(pm.amount)}{' '}
+                          <span className="text-slate-500 font-normal">({pct}%)</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Compact Top Performers */}
+          <div className="border-t border-slate-100 pt-2.5 space-y-1.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 shrink-0">
                 {lang === 'te' ? 'టాప్ మందు' : 'Top Product'}
@@ -664,14 +829,6 @@ export function SalesReportsView({
               </span>
               <span className="font-semibold text-slate-900 truncate text-right">
                 {topCustomer ? `${topCustomer.name} (${formatCompactINR(topCustomer.revenue)})` : '—'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">
-                {lang === 'te' ? 'టాప్ సిబ్బంది' : 'Top Biller'}
-              </span>
-              <span className="font-semibold text-slate-900 truncate text-right">
-                {topEmployee ? `${topEmployee.name} (${topEmployee.bills} ${topEmployee.bills === 1 ? 'bill' : 'bills'})` : '—'}
               </span>
             </div>
           </div>

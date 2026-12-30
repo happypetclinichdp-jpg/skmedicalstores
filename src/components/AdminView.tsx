@@ -38,7 +38,7 @@ export function AdminView({
   initialTab = null,
   onConsumeInitialTab,
 }: Props = {}) {
-  const { shop, operator, isAdmin, lang, employees, auditLogs } = useShop();
+  const { shop, operator, isAdmin, lang, employees, auditLogs, stockLedger } = useShop();
 
   const [tab, setTab] = useState<AdminSectionTab>(initialTab || 'settings');
   const [profileSubTab, setProfileSubTab] = useState<ShopProfileSubTab>('shop_info');
@@ -201,8 +201,8 @@ export function AdminView({
     },
     {
       id: 'audit',
-      label: t(lang, 'navAudit'),
-      subtitle: `${auditLogs.length.toLocaleString('en-IN')} Logs`,
+      label: lang === 'te' ? 'ఆడిట్ & స్టాక్' : 'Audit & Ledger',
+      subtitle: `${(auditLogs.length + stockLedger.length).toLocaleString('en-IN')} Entries`,
       icon: History,
     },
     {
@@ -242,65 +242,56 @@ export function AdminView({
 
   return (
     <div className="space-y-4">
-      {/* Clean Unified Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Clean Unified Header + Top-Right Tab Card (matching Stock Inventory) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
             {t(lang, 'adminTitle')}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Settings, staff, audit &amp; backup
           </p>
         </div>
-      </div>
 
-      {/* Colorful 4-Tab Segmented Navigation (2x2 on mobile so Backup is always visible) */}
-      <div
-        role="tablist"
-        aria-label="Admin sections"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 bg-gradient-to-r from-violet-50 via-sky-50/60 to-emerald-50/70 border border-violet-200 rounded-xl shadow-xs"
-      >
-        {adminCards.map((card) => {
-          const selected = tab === card.id;
-          const Icon = card.icon;
-          const palette =
-            card.id === 'settings'
-              ? { active: 'bg-violet-600 text-white shadow-xs', idleIcon: 'text-violet-600' }
-              : card.id === 'employees'
-                ? { active: 'bg-sky-600 text-white shadow-xs', idleIcon: 'text-sky-700' }
-                : card.id === 'audit'
-                  ? { active: 'bg-amber-600 text-white shadow-xs', idleIcon: 'text-amber-600' }
-                  : { active: 'bg-emerald-600 text-white shadow-xs', idleIcon: 'text-emerald-600' };
-          return (
-            <button
-              key={card.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => {
-                setTab(card.id);
-                setMsg('');
-              }}
-              className={`w-full min-w-0 inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-[13px] sm:text-sm font-semibold transition-all cursor-pointer ${
-                selected
-                  ? palette.active
-                  : 'bg-white/60 text-slate-800 hover:text-violet-950 hover:bg-white'
-              }`}
-            >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${selected ? 'text-white' : palette.idleIcon}`}
-              />
-              <span className="truncate">{card.label}</span>
-              <span
-                className={`font-mono-num tabular-nums text-xs hidden lg:inline shrink-0 ${
-                  selected ? 'text-white/90' : 'text-slate-600'
+        <div
+          role="tablist"
+          aria-label="Admin sections"
+          className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0"
+        >
+          {adminCards.map((card) => {
+            const selected = tab === card.id;
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setTab(card.id);
+                  setMsg('');
+                }}
+                className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  selected
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                · {card.subtitle}
-              </span>
-            </button>
-          );
-        })}
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${selected ? 'text-slate-900' : 'text-slate-500'}`}
+                />
+                <span className="truncate">{card.label}</span>
+                <span
+                  className={`font-mono-num tabular-nums text-[11px] hidden lg:inline shrink-0 ${
+                    selected ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  · {card.subtitle}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {msg && tab === 'settings' && (
@@ -317,7 +308,7 @@ export function AdminView({
           <div
             role="tablist"
             aria-label="Shop Profile Sections"
-            className="bg-gradient-to-r from-violet-50 via-purple-50/70 to-indigo-50/60 border border-violet-200 rounded-xl shadow-xs p-1.5 inline-flex flex-wrap items-center gap-1.5"
+            className="flex sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar max-w-full"
           >
             {profileSubTabs.map((sub) => {
               const SubIcon = sub.icon;
@@ -332,15 +323,15 @@ export function AdminView({
                     setProfileSubTab(sub.id);
                     setMsg('');
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[38px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     isSelected
-                      ? 'bg-violet-600 text-white shadow-xs'
-                      : 'text-violet-950/80 hover:text-violet-950 hover:bg-white/85'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <SubIcon
-                    className={`w-4 h-4 shrink-0 ${
-                      isSelected ? 'text-white' : 'text-violet-600'
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isSelected ? 'text-slate-900' : 'text-slate-500'
                     }`}
                   />
                   <span>{sub.label}</span>

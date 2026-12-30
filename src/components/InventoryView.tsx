@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownUp,
   Barcode,
   ChevronDown,
   ChevronRight,
@@ -13,6 +12,7 @@ import {
   History,
   Layers,
   Package,
+  PieChart as PieChartIcon,
   ScanLine,
   Search,
   Trash2,
@@ -49,13 +49,7 @@ import {
   isAnyPetStoreProduct,
 } from '../utils/petStoreCatalog';
 import { LowStockTabPanel, NearExpiryTabPanel } from './InventoryAlertsTabs';
-import {
-  defaultCustomFromISO,
-  matchesStockDateRange,
-  STOCK_TIMELINE_OPTIONS,
-  StockTimeline,
-  UniformTimelineBar,
-} from './FinancialTimelineControl';
+import { StockValueCategoryPieChart } from './StockValueCategoryPieChart';
 
 export interface InventoryFilterPayload {
   categoryFilter?: string;
@@ -63,11 +57,11 @@ export interface InventoryFilterPayload {
   lowStockOnly?: boolean;
   tab?:
     | 'products'
+    | 'stock_value'
     | 'batches'
     | 'near_expiry'
     | 'low_stock'
     | 'alerts'
-    | 'ledger'
     | 'scan'
     | 'label';
 }
@@ -100,9 +94,9 @@ export function InventoryView({
 
   const [tab, setTab] = useState<
     | 'products'
+    | 'stock_value'
     | 'near_expiry'
     | 'low_stock'
-    | 'ledger'
     | 'scan'
     | 'label'
   >('products');
@@ -111,18 +105,11 @@ export function InventoryView({
   const [expandedProductIds, setExpandedProductIds] = useState<Record<string, boolean>>({});
   const [showAllBatches, setShowAllBatches] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [ledgerTimeline, setLedgerTimeline] = useState<StockTimeline>('30d');
-  const [ledgerCustomFrom, setLedgerCustomFrom] = useState<string>(() => defaultCustomFromISO());
-  const [ledgerCustomTo, setLedgerCustomTo] = useState<string>(() => todayISO());
-  const [ledgerSearch, setLedgerSearch] = useState('');
-  const [ledgerTypeFilter, setLedgerTypeFilter] = useState<
-    'all' | 'purchase' | 'sale' | 'return' | 'adjustment_in' | 'adjustment_out'
-  >('all');
 
   useEffect(() => {
     if (!pendingFilter) return;
-    if (pendingFilter.tab === 'ledger') {
-      setTab('ledger');
+    if (pendingFilter.tab === 'stock_value') {
+      setTab('stock_value');
     } else if (pendingFilter.tab === 'near_expiry' || pendingFilter.tab === 'alerts') {
       setTab('near_expiry');
     } else if (pendingFilter.tab === 'low_stock' || pendingFilter.lowStockOnly) {
@@ -420,90 +407,6 @@ export function InventoryView({
     return { expired, nearExpiry, lowStock };
   }, [batches, products]);
 
-  // Stock Ledger timeline filtering & summary
-  const ledgerAnalysis = useMemo(() => {
-    const now = new Date();
-
-    const withMs = stockLedger.map((entry) => ({
-      entry,
-      ms: entry.createdAt?.toDate ? entry.createdAt.toDate().getTime() : null,
-    }));
-
-    const countsByWindow = {} as Record<StockTimeline, number>;
-    for (const opt of STOCK_TIMELINE_OPTIONS) {
-      countsByWindow[opt.id] = withMs.filter((item) =>
-        matchesStockDateRange(item.ms, opt.id, ledgerCustomFrom, ledgerCustomTo, now)
-      ).length;
-    }
-
-    const q = ledgerSearch.trim().toLowerCase();
-    const filtered = withMs
-      .filter(({ entry, ms }) => {
-        if (!matchesStockDateRange(ms, ledgerTimeline, ledgerCustomFrom, ledgerCustomTo, now)) {
-          return false;
-        }
-        if (ledgerTypeFilter !== 'all' && entry.type !== ledgerTypeFilter) return false;
-        if (!q) return true;
-        return (
-          entry.productName.toLowerCase().includes(q) ||
-          entry.batchNumber.toLowerCase().includes(q) ||
-          (entry.refNumber && entry.refNumber.toLowerCase().includes(q)) ||
-          (entry.notes && entry.notes.toLowerCase().includes(q)) ||
-          (entry.performedByName && entry.performedByName.toLowerCase().includes(q))
-        );
-      })
-      .map((item) => item.entry);
-
-    let stockIn = 0;
-    let stockOut = 0;
-    for (const e of filtered) {
-      if (e.qtyChange >= 0) stockIn += e.qtyChange;
-      else stockOut += Math.abs(e.qtyChange);
-    }
-
-    return {
-      countsByWindow,
-      filtered,
-      summary: {
-        count: filtered.length,
-        stockIn,
-        stockOut,
-        netChange: stockIn - stockOut,
-      },
-    };
-  }, [stockLedger, ledgerTimeline, ledgerCustomFrom, ledgerCustomTo, ledgerTypeFilter, ledgerSearch]);
-
-  const activeLedgerWindowMeta =
-    STOCK_TIMELINE_OPTIONS.find((w) => w.id === ledgerTimeline) || STOCK_TIMELINE_OPTIONS[2];
-
-  const handleExportLedgerCSV = () => {
-    if (ledgerAnalysis.filtered.length === 0) {
-      setMsg(
-        lang === 'te'
-          ? 'ఎగుమతి చేయడానికి ఈ కాలపరిమితిలో స్టాక్ కదలికలు లేవు.'
-          : 'No stock ledger movements match this timeline to export.'
-      );
-      return;
-    }
-    const rows = ledgerAnalysis.filtered.map((entry) => ({
-      'Date & Time': entry.createdAt ? entry.createdAt.toDate().toLocaleString('en-IN') : '-',
-      Medicine: entry.productName,
-      Batch: entry.batchNumber,
-      Movement: entry.type.replace('_', ' '),
-      Change: entry.qtyChange,
-      Balance: entry.balanceAfter,
-      'Ref #': entry.refNumber || '',
-      Notes: entry.notes || '',
-      By: entry.performedByName || '',
-    }));
-    exportToCSV(rows, `SK_Vet_Stock_Ledger_${ledgerTimeline}_${todayISO()}`);
-    setMsg(
-      lang === 'te'
-        ? `${rows.length} స్టాక్ లెడ్జర్ ఎంట్రీలు CSV గా ఎగుమతి చేయబడ్డాయి.`
-        : `Exported ${rows.length} stock ledger movements (${activeLedgerWindowMeta.longEn}) to CSV.`
-    );
-  };
-
   const openEditProduct = (p: Product) => {
     setEditingProduct(p);
     setShowProdModal(true);
@@ -640,9 +543,9 @@ export function InventoryView({
     >
       {/* Unified Header + Simplified Scrollable Tab Panel */}
       <div className="px-4 sm:px-6 pt-4 pb-3.5 border-b border-slate-200 bg-white space-y-3.5 min-w-0">
-        <div className="flex items-start sm:items-center justify-between gap-3">
-          <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0 pt-0.5 sm:pt-0">
-            <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               {t(lang, 'inventoryTitle')}
             </h1>
             <span className="text-xs text-slate-500 font-mono-num tabular-nums">
@@ -655,31 +558,27 @@ export function InventoryView({
           <div
             role="tablist"
             aria-label={lang === 'te' ? 'స్కాన్, లేబుల్ & ఎగుమతి' : 'Scan, Label and Export'}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl shrink-0"
+            className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0"
           >
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'scan'}
               onClick={() => setTab('scan')}
-              className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                 tab === 'scan'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'bg-white text-slate-800 hover:bg-teal-50/70'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <ScanLine
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  tab === 'scan' ? 'text-white' : 'text-teal-700'
+                  tab === 'scan' ? 'text-slate-900' : 'text-slate-500'
                 }`}
               />
               <span className="whitespace-nowrap">{lang === 'te' ? 'స్కాన్' : 'Scan'}</span>
               {scannedQueueUnits > 0 && (
-                <span
-                  className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
-                    tab === 'scan' ? 'text-white/90' : 'text-teal-700 font-bold'
-                  }`}
-                >
+                <span className="font-mono-num tabular-nums text-[11px] whitespace-nowrap text-teal-700 font-bold">
                   ({scannedQueueUnits})
                 </span>
               )}
@@ -690,30 +589,26 @@ export function InventoryView({
               role="tab"
               aria-selected={tab === 'label'}
               onClick={() => openBarcodeLabelStudio()}
-              className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                 tab === 'label'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-800 hover:bg-slate-50'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Barcode
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  tab === 'label' ? 'text-white' : 'text-slate-700'
+                  tab === 'label' ? 'text-slate-900' : 'text-slate-500'
                 }`}
               />
               <span className="whitespace-nowrap">{lang === 'te' ? 'లేబుల్' : 'Label'}</span>
               {selectedVisibleLabelProducts.length > 0 && (
-                <span
-                  className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
-                    tab === 'label' ? 'text-white/90' : 'text-slate-600 font-bold'
-                  }`}
-                >
+                <span className="font-mono-num tabular-nums text-[11px] whitespace-nowrap text-slate-600 font-bold">
                   ({selectedVisibleLabelProducts.length})
                 </span>
               )}
             </button>
 
-            {/* Export Tab inside Unified 3-Tab Strip (under Label on mobile, 3rd tab on desktop) */}
+            {/* Export Tab inside Unified 3-Tab Strip */}
             <div className="relative flex">
               <button
                 type="button"
@@ -722,21 +617,21 @@ export function InventoryView({
                 onClick={() => setExportMenuOpen((prev) => !prev)}
                 aria-expanded={exportMenuOpen}
                 aria-haspopup="menu"
-                className={`w-full h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`w-full h-9 sm:h-8 inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                   exportMenuOpen
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-white text-slate-800 hover:bg-slate-50'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Download
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    exportMenuOpen ? 'text-white' : 'text-slate-600'
+                    exportMenuOpen ? 'text-slate-900' : 'text-slate-500'
                   }`}
                 />
                 <span className="whitespace-nowrap">{lang === 'te' ? 'ఎగుమతి' : 'Export'}</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    exportMenuOpen ? 'text-white/90' : 'text-slate-500'
+                  className={`w-3 h-3 shrink-0 ${
+                    exportMenuOpen ? 'text-slate-700' : 'text-slate-400'
                   }`}
                 />
               </button>
@@ -786,7 +681,7 @@ export function InventoryView({
         <div
           role="tablist"
           aria-label="Inventory sections"
-          className="w-full max-w-full flex items-center gap-1.5 p-1.5 bg-slate-100/90 border border-slate-200/90 rounded-xl overflow-x-auto touch-pan-x snap-x snap-mandatory no-scrollbar"
+          className="w-full max-w-full flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto touch-pan-x snap-x snap-mandatory no-scrollbar"
         >
           {(
             [
@@ -796,8 +691,13 @@ export function InventoryView({
                 count: products.length,
                 icon: Package,
                 alertTone: false,
-                activeCls: 'bg-sky-600 text-white shadow-xs',
-                idleIcon: 'text-sky-700',
+              },
+              {
+                id: 'stock_value' as const,
+                label: lang === 'te' ? 'స్టాక్ విలువ' : 'Stock Value',
+                count: batches.filter((b) => (b.quantity || 0) > 0).length,
+                icon: PieChartIcon,
+                alertTone: false,
               },
               {
                 id: 'near_expiry' as const,
@@ -805,8 +705,6 @@ export function InventoryView({
                 count: alertData.expired.length + alertData.nearExpiry.length,
                 icon: Clock,
                 alertTone: alertData.expired.length + alertData.nearExpiry.length > 0,
-                activeCls: 'bg-rose-600 text-white shadow-xs',
-                idleIcon: 'text-rose-700',
               },
               {
                 id: 'low_stock' as const,
@@ -814,17 +712,6 @@ export function InventoryView({
                 count: alertData.lowStock.length,
                 icon: AlertTriangle,
                 alertTone: alertData.lowStock.length > 0,
-                activeCls: 'bg-amber-600 text-white shadow-xs',
-                idleIcon: 'text-amber-700',
-              },
-              {
-                id: 'ledger' as const,
-                label: t(lang, 'stockLedger'),
-                count: stockLedger.length,
-                icon: ArrowDownUp,
-                alertTone: false,
-                activeCls: 'bg-sky-700 text-white shadow-xs',
-                idleIcon: 'text-sky-800',
               },
             ] as const
           ).map((item) => {
@@ -837,28 +724,34 @@ export function InventoryView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(item.id)}
-                className={`flex-none xl:flex-1 min-w-max shrink-0 snap-start min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex-none xl:flex-1 min-w-max shrink-0 snap-start min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
                   active
-                    ? item.activeCls
-                    : 'bg-white/90 hover:bg-white text-slate-800 border border-slate-200/75'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    active ? 'text-white' : item.idleIcon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active
+                      ? item.alertTone
+                        ? 'text-rose-600'
+                        : 'text-slate-900'
+                      : item.alertTone
+                        ? 'text-rose-500'
+                        : 'text-slate-500'
                   }`}
                 />
                 <span className="whitespace-nowrap">{item.label}</span>
                 <span
-                  className={`font-mono-num tabular-nums text-[11px] sm:text-xs whitespace-nowrap ${
-                    active
-                      ? 'text-white/90'
-                      : item.alertTone
-                      ? 'text-rose-700 font-bold'
-                      : 'text-slate-500'
+                  className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
+                    item.alertTone
+                      ? 'text-rose-600 font-bold'
+                      : active
+                        ? 'text-slate-500'
+                        : 'text-slate-400'
                   }`}
                 >
-                  ({item.count})
+                  {item.count}
                 </span>
               </button>
             );
@@ -927,7 +820,7 @@ export function InventoryView({
                       id: 'all',
                       label: lang === 'te' ? 'అన్ని ఉత్పత్తులు' : 'All Products',
                       count: categoryCounts.all,
-                      activeCls: 'bg-slate-900 text-white shadow-xs',
+                      activeCls: 'bg-sky-600 text-white shadow-xs',
                     },
                     {
                       id: 'pharmacy',
@@ -956,7 +849,7 @@ export function InventoryView({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setCategoryFilter(cat.id)}
-                      className={`flex-none sm:flex-1 min-w-max shrink-0 min-h-[36px] inline-flex items-center justify-center gap-1 px-3 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`flex-none sm:flex-1 min-w-max shrink-0 min-h-[42px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 px-3 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
                         active
                           ? cat.activeCls
                           : 'text-slate-700 hover:text-slate-900 hover:bg-white/80'
@@ -996,10 +889,10 @@ export function InventoryView({
                 type="button"
                 onClick={toggleShowAllBatches}
                 aria-pressed={showAllBatches}
-                className={`h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`h-10 sm:h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   showAllBatches
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-sky-700 text-white border-sky-700'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1505,227 +1398,24 @@ export function InventoryView({
         />
       )}
 
-      {/* ==================== TAB 4: STOCK LEDGER (TIME-WINDOWED) ==================== */}
-      {tab === 'ledger' && (
-        <div>
-          {/* Header & Uniform Timeline Bar */}
-          <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 space-y-3 bg-slate-50/40">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="font-display text-base font-bold text-slate-900">
-                  {t(lang, 'stockLedger')}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {lang === 'te'
-                    ? 'కాలపరిమితి వారీగా స్టాక్ రాక, అమ్మకాలు మరియు సర్దుబాట్లను పరిశీలించండి'
-                    : 'Track stock purchases, sales, returns, and adjustments across timelines'}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <UniformTimelineBar
-                  options={STOCK_TIMELINE_OPTIONS}
-                  value={ledgerTimeline}
-                  onChange={(next) => setLedgerTimeline(next as StockTimeline)}
-                  counts={ledgerAnalysis.countsByWindow}
-                  lang={lang}
-                  ariaLabel={lang === 'te' ? 'స్టాక్ లెడ్జర్ కాల వ్యవధి' : 'Stock ledger timeline'}
-                  customFrom={ledgerCustomFrom}
-                  customTo={ledgerCustomTo}
-                  onCustomFromChange={setLedgerCustomFrom}
-                  onCustomToChange={setLedgerCustomTo}
-                />
-                <button
-                  type="button"
-                  onClick={handleExportLedgerCSV}
-                  className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  {lang === 'te' ? 'CSV ఎగుమతి' : 'Export CSV'}
-                </button>
-              </div>
-            </div>
-
-            {/* Search + Movement Type Filter */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={ledgerSearch}
-                  onChange={(e) => setLedgerSearch(e.target.value)}
-                  placeholder={
-                    lang === 'te'
-                      ? 'ఉత్పత్తి, బ్యాచ్, రిఫరెన్స్ వెతకండి...'
-                      : 'Search product, batch, ref #, notes...'
-                  }
-                  className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400"
-                />
-              </div>
-              <select
-                value={ledgerTypeFilter}
-                onChange={(e) =>
-                  setLedgerTypeFilter(
-                    e.target.value as
-                      | 'all'
-                      | 'purchase'
-                      | 'sale'
-                      | 'return'
-                      | 'adjustment_in'
-                      | 'adjustment_out'
-                  )
-                }
-                aria-label="Filter stock ledger by movement type"
-                className="h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 cursor-pointer"
-              >
-                <option value="all">{lang === 'te' ? 'అన్ని కదలికలు' : 'All Movements'}</option>
-                <option value="purchase">{lang === 'te' ? 'కొనుగోలు' : 'Purchase'}</option>
-                <option value="sale">{lang === 'te' ? 'అమ్మకం' : 'Sale'}</option>
-                <option value="return">{lang === 'te' ? 'రిటర్న్' : 'Return'}</option>
-                <option value="adjustment_in">
-                  {lang === 'te' ? 'సర్దుబాటు (+)' : 'Adjustment In'}
-                </option>
-                <option value="adjustment_out">
-                  {lang === 'te' ? 'సర్దుబాటు (−)' : 'Adjustment Out'}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          {/* Single-Elevation Summary Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/60">
-            <div className="px-4 py-3">
-              <p className="text-[11px] font-medium text-slate-500">
-                {lang === 'te'
-                  ? `కదలికలు (${activeLedgerWindowMeta.longTe})`
-                  : `Movements (${activeLedgerWindowMeta.longEn})`}
-              </p>
-              <p className="mt-0.5 text-lg font-bold font-mono-num tabular-nums text-slate-900">
-                {ledgerAnalysis.summary.count}
-              </p>
-            </div>
-            <div className="px-4 py-3">
-              <p className="text-[11px] font-medium text-slate-500">
-                {lang === 'te' ? 'స్టాక్ రాక' : 'Stock In'}
-              </p>
-              <p className="mt-0.5 text-lg font-bold font-mono-num tabular-nums text-emerald-700">
-                +{ledgerAnalysis.summary.stockIn.toLocaleString('en-IN')}
-              </p>
-            </div>
-            <div className="px-4 py-3">
-              <p className="text-[11px] font-medium text-slate-500">
-                {lang === 'te' ? 'స్టాక్ బయటకు' : 'Stock Out'}
-              </p>
-              <p className="mt-0.5 text-lg font-bold font-mono-num tabular-nums text-rose-700">
-                −{ledgerAnalysis.summary.stockOut.toLocaleString('en-IN')}
-              </p>
-            </div>
-            <div className="px-4 py-3">
-              <p className="text-[11px] font-medium text-slate-500">
-                {lang === 'te' ? 'నికర మార్పు' : 'Net Change'}
-              </p>
-              <p
-                className={`mt-0.5 text-lg font-bold font-mono-num tabular-nums ${
-                  ledgerAnalysis.summary.netChange > 0
-                    ? 'text-emerald-700'
-                    : ledgerAnalysis.summary.netChange < 0
-                    ? 'text-rose-700'
-                    : 'text-slate-900'
-                }`}
-              >
-                {ledgerAnalysis.summary.netChange > 0
-                  ? `+${ledgerAnalysis.summary.netChange.toLocaleString('en-IN')}`
-                  : ledgerAnalysis.summary.netChange.toLocaleString('en-IN')}
-              </p>
-            </div>
-          </div>
-
-          {/* Clean Simple-Color Ledger Table */}
-          {ledgerAnalysis.filtered.length === 0 ? (
-            <div className="px-6 py-12 text-center space-y-2.5">
-              <p className="text-sm font-semibold text-slate-800">
-                {lang === 'te'
-                  ? `${activeLedgerWindowMeta.longTe} కాలపరిమితిలో స్టాక్ కదలికలు లేవు.`
-                  : `No stock movements recorded in ${activeLedgerWindowMeta.longEn}.`}
-              </p>
-              <p className="text-xs text-slate-500">
-                {lang === 'te'
-                  ? 'ఎక్కువ కాలపరిమితిని ఎంచుకుని పాత కదలికలను చూడండి.'
-                  : 'Select a wider timeline to inspect earlier stock movements.'}
-              </p>
-              {ledgerTimeline !== 'all' && ledgerAnalysis.countsByWindow.all > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setLedgerTimeline('all')}
-                  className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg cursor-pointer transition-colors"
-                >
-                  {lang === 'te'
-                    ? `అన్ని కదలికలు చూడండి (${ledgerAnalysis.countsByWindow.all})`
-                    : `View All Time (${ledgerAnalysis.countsByWindow.all})`}
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="text-left px-4 py-2.5 font-semibold">Date &amp; Time</th>
-                    <th className="text-left px-4 py-2.5 font-semibold">Medicine</th>
-                    <th className="text-left px-4 py-2.5 font-semibold">Batch</th>
-                    <th className="text-left px-4 py-2.5 font-semibold">Movement</th>
-                    <th className="text-right px-4 py-2.5 font-semibold">Change</th>
-                    <th className="text-right px-4 py-2.5 font-semibold">Balance</th>
-                    <th className="text-left px-4 py-2.5 font-semibold">Ref # / Notes</th>
-                    <th className="text-left px-4 py-2.5 font-semibold">By</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {ledgerAnalysis.filtered.slice(0, 150).map((entry) => (
-                    <tr key={entry.id} className="hover:bg-slate-50/80">
-                      <td className="px-4 py-2.5 font-mono-num tabular-nums text-slate-500 whitespace-nowrap">
-                        {entry.createdAt
-                          ? entry.createdAt.toDate().toLocaleString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })
-                          : '-'}
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-slate-900">
-                        {entry.productName}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono-num text-slate-600 whitespace-nowrap">
-                        {entry.batchNumber}
-                      </td>
-                      <td className="px-4 py-2.5 capitalize font-medium text-slate-700 whitespace-nowrap">
-                        {entry.type.replace('_', ' ')}
-                      </td>
-                      <td
-                        className={`px-4 py-2.5 text-right font-mono-num tabular-nums font-bold whitespace-nowrap ${
-                          entry.qtyChange >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
-                      >
-                        {entry.qtyChange >= 0 ? `+${entry.qtyChange}` : entry.qtyChange}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                        {entry.balanceAfter}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-600">
-                        <span className="font-mono-num font-medium text-slate-700">
-                          {entry.refNumber}
-                        </span>
-                        {entry.notes ? ` · ${entry.notes}` : ''}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
-                        {entry.performedByName}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+      {/* ==================== TAB: STOCK VALUE BY CATEGORY (PIE CHART) ==================== */}
+      {tab === 'stock_value' && (
+        <div className="p-4 sm:p-6">
+          <StockValueCategoryPieChart
+            products={products}
+            batches={batches}
+            isAdmin={isAdmin}
+            lang={lang}
+            embedded
+            onSelectCategory={(catId) => {
+              if (catId === 'dog_cat' || catId === 'pet_accessories') {
+                setCategoryFilter('pet_store');
+              } else {
+                setCategoryFilter('pharmacy');
+              }
+              setTab('products');
+            }}
+          />
         </div>
       )}
 

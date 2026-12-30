@@ -334,7 +334,7 @@ export function NearExpiryTabPanel({
 
       {/* Single-Elevation Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/60">
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te' ? 'ఈ కాలపరిమితిలో బ్యాచ్‌లు' : `Batches (${activeWindowMeta.longEn})`}
           </p>
@@ -342,7 +342,7 @@ export function NearExpiryTabPanel({
             {summary.batchesCount}
           </p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te' ? 'మొత్తం యూనిట్లు' : 'Units in Window'}
           </p>
@@ -350,7 +350,7 @@ export function NearExpiryTabPanel({
             {summary.units.toLocaleString('en-IN')}
           </p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te' ? 'గడువు ముగిసిన / ≤30 రోజులు' : 'Expired / Critical ≤30d'}
           </p>
@@ -360,7 +360,7 @@ export function NearExpiryTabPanel({
             <span className="text-amber-700">{summary.critical30Count}</span>
           </p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {isAdmin
               ? lang === 'te'
@@ -990,7 +990,7 @@ export function LowStockTabPanel({
 
       {/* Single-Elevation Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/60">
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te' ? 'స్టాక్ లేనివి (0)' : 'Out of Stock (0)'}
           </p>
@@ -998,7 +998,7 @@ export function LowStockTabPanel({
             {summary.outCount}
           </p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te' ? 'కనిష్ట స్థాయి కంటే తక్కువ' : 'Below Min Level'}
           </p>
@@ -1006,7 +1006,7 @@ export function LowStockTabPanel({
             {summary.belowMinCount}
           </p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te'
               ? `${activeWindowMeta.longTe} అమ్మకాలు`
@@ -1017,7 +1017,7 @@ export function LowStockTabPanel({
             <span className="text-xs font-normal text-slate-500">units</span>
           </p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 summary-tile-hover hover:bg-white">
           <p className="text-[11px] font-medium text-slate-500">
             {lang === 'te'
               ? `సూచించిన రీస్టాక్ (${activeWindowMeta.teLabel})`

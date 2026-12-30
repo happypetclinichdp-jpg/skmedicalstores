@@ -166,21 +166,21 @@ export function QuickFeedbackForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className={`rounded-xl border border-blue-200/80 bg-blue-50/40 ${
+      className={`rounded-xl border border-slate-200 bg-white ${
         compact ? 'p-3.5 space-y-2.5' : 'p-4 space-y-3'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-          <MessageSquarePlus className="w-4 h-4 text-blue-700 shrink-0" />
+          <MessageSquarePlus className="w-4 h-4 text-slate-700 shrink-0" />
           <span>
             {lang === 'te'
-              ? 'సేల్స్ ఇంటరాక్షన్ ఫీడ్‌బ్యాక్ నమోదు చేయండి'
-              : 'Log Interaction Feedback'}
+              ? 'ఫీడ్‌బ్యాక్ నమోదు చేయండి'
+              : 'Log Feedback'}
           </span>
           {invoiceNumber && (
             <span className="font-mono-num text-[11px] font-medium text-slate-500">
-              ({invoiceNumber})
+              · {invoiceNumber}
             </span>
           )}
         </div>
@@ -198,17 +198,25 @@ export function QuickFeedbackForm({
       </div>
 
       {/* Satisfaction Selector */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
         {SATISFACTION_OPTIONS.map((opt) => {
           const active = satisfaction === opt.level;
+          const activeText =
+            opt.level === 'satisfied'
+              ? 'text-emerald-700'
+              : opt.level === 'neutral'
+                ? 'text-amber-700'
+                : 'text-rose-700';
           return (
             <button
               key={opt.level}
               type="button"
               onClick={() => setSatisfaction(opt.level)}
               aria-pressed={active}
-              className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-semibold rounded-lg border whitespace-nowrap cursor-pointer transition-colors ${
-                active ? opt.activeBtnClass : opt.idleBtnClass
+              className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
+                active
+                  ? `bg-white shadow-xs ${activeText}`
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <SatisfactionIcon level={opt.level} />
@@ -233,7 +241,7 @@ export function QuickFeedbackForm({
                   : preset
               )
             }
-            className="px-2 py-1 text-[11px] font-medium text-slate-600 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-md cursor-pointer transition-colors"
+            className="px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer transition-colors"
           >
             + {preset}
           </button>
@@ -250,14 +258,14 @@ export function QuickFeedbackForm({
           placeholder={
             lang === 'te'
               ? 'చిన్న నోట్ రాయండి (ఉదా: మందు వాడకం వివరాలు, తదుపరి సందర్శన)...'
-              : 'Add a short staff note (e.g., dosage feedback, livestock update, request)...'
+              : 'Add a short note (e.g., dosage feedback, request)...'
           }
-          className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          className="flex-1 px-3 py-2 text-xs bg-slate-50 focus:bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
         />
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Send className="w-3.5 h-3.5 shrink-0" />
           {saving
@@ -265,8 +273,8 @@ export function QuickFeedbackForm({
               ? 'సేవ్ అవుతోంది...'
               : 'Saving...'
             : lang === 'te'
-            ? 'ఫీడ్‌బ్యాక్ సేవ్'
-            : 'Save Feedback'}
+            ? 'సేవ్'
+            : 'Save'}
         </button>
       </div>
 

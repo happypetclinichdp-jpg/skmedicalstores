@@ -12,10 +12,12 @@ import {
   PieChart,
   ReferenceLine,
   ResponsiveContainer,
+  Sector,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
+import type { PieSectorShapeProps } from 'recharts';
 import {
   ArrowUpRight,
   CreditCard,
@@ -42,6 +44,7 @@ import {
   todayISO,
 } from '../utils/calculations';
 import { InventoryFilterPayload } from './InventoryView';
+import { StockValueCategoryPieChart } from './StockValueCategoryPieChart';
 import {
   defaultCustomFromISO,
   FinancialTimeline,
@@ -128,6 +131,8 @@ export function DashboardFinancialInventoryGraphs({
   const [internalRange, setInternalRange] = useState<TimeRange>('30d');
   const [internalCustomFrom, setInternalCustomFrom] = useState<string>(defaultCustomFromISO);
   const [internalCustomTo, setInternalCustomTo] = useState<string>(todayISO);
+  const [hoveredPaymentMode, setHoveredPaymentMode] = useState<string | null>(null);
+  const [hoveredHealthKey, setHoveredHealthKey] = useState<string | null>(null);
   const range = controlledRange ?? internalRange;
   const setRange = onRangeChange ?? setInternalRange;
   const customFrom = controlledCustomFrom ?? internalCustomFrom;
@@ -608,7 +613,7 @@ export function DashboardFinancialInventoryGraphs({
         <div
           className={
             overviewLayout === 'both'
-              ? 'grid grid-cols-1 xl:grid-cols-12 gap-5'
+              ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 finance-card-stagger'
               : 'w-full'
           }
         >
@@ -661,7 +666,7 @@ export function DashboardFinancialInventoryGraphs({
             </div>
 
             {hasFinancialData ? (
-              <div className="h-[270px] w-full">
+              <div className="h-[270px] w-full chart-card-enter">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
                     data={financialAnalytics.buckets}
@@ -669,7 +674,7 @@ export function DashboardFinancialInventoryGraphs({
                   >
                     <defs>
                       <linearGradient id="finOverviewSalesFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#059669" stopOpacity={0.18} />
+                        <stop offset="5%" stopColor="#059669" stopOpacity={0.22} />
                         <stop offset="95%" stopColor="#059669" stopOpacity={0.01} />
                       </linearGradient>
                     </defs>
@@ -688,48 +693,68 @@ export function DashboardFinancialInventoryGraphs({
                       tickFormatter={formatCompactINR}
                     />
                     <Tooltip
-                      cursor={{ fill: '#F8FAFC' }}
+                      cursor={{ fill: 'rgba(15, 118, 110, 0.06)', radius: 6 }}
+                      wrapperStyle={{ zIndex: 30, outline: 'none' }}
                       content={({ active, payload }) => {
                         if (!active || !payload?.length) return null;
                         const row = payload[0]?.payload;
                         if (!row) return null;
+                        const netMargin =
+                          row.billedSales > 0
+                            ? round2((row.netProfit / row.billedSales) * 100)
+                            : 0;
                         return (
-                          <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[205px]">
+                          <div className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200/90 border-t-[3px] border-t-emerald-600 rounded-xl shadow-xl p-3 text-xs min-w-[220px]">
                             <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100 flex items-center justify-between gap-2">
                               <span>{row.fullLabel}</span>
-                              <span className="text-[11px] font-normal text-slate-600 font-mono-num">
+                              <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md font-mono-num">
                                 {row.invoiceCount} {row.invoiceCount === 1 ? 'bill' : 'bills'}
                               </span>
                             </div>
                             <div className="space-y-1.5 font-mono-num tabular-nums">
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Billed Sales</span>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                  <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                                  Billed Sales
+                                </span>
                                 <span className="font-semibold text-emerald-700">
                                   {formatCurrency(row.billedSales)}
                                 </span>
                               </div>
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Purchases</span>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                                  Purchases
+                                </span>
                                 <span className="font-semibold text-amber-700">
                                   {formatCurrency(row.purchases)}
                                 </span>
                               </div>
                               {isAdmin && (
                                 <>
-                                  <div className="flex justify-between gap-4">
-                                    <span className="text-slate-600">Gross Profit</span>
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
+                                      Gross Profit
+                                    </span>
                                     <span className="font-semibold text-slate-800">
                                       {formatCurrency(row.grossProfit)}
                                     </span>
                                   </div>
-                                  <div className="flex justify-between gap-4">
-                                    <span className="text-slate-600">Expenses</span>
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                                      Expenses
+                                    </span>
                                     <span className="font-semibold text-rose-600">
                                       {formatCurrency(row.expenses)}
                                     </span>
                                   </div>
-                                  <div className="flex justify-between gap-4 pt-1.5 mt-1 border-t border-slate-100">
-                                    <span className="font-semibold text-slate-900">Net Profit</span>
+                                  <div className="flex items-center justify-between gap-4 pt-1.5 mt-1 border-t border-slate-100">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
+                                      Net Profit
+                                    </span>
                                     <span
                                       className={`font-bold ${
                                         row.netProfit >= 0 ? 'text-indigo-700' : 'text-rose-600'
@@ -738,6 +763,20 @@ export function DashboardFinancialInventoryGraphs({
                                       {formatCurrency(row.netProfit)}
                                     </span>
                                   </div>
+                                  {row.billedSales > 0 && (
+                                    <div className="flex items-center justify-between gap-4 text-[11px]">
+                                      <span className="text-slate-500 font-sans">Net Margin</span>
+                                      <span
+                                        className={`font-semibold px-1.5 py-0.5 rounded-md ${
+                                          netMargin >= 0
+                                            ? 'bg-indigo-50 text-indigo-700'
+                                            : 'bg-rose-50 text-rose-600'
+                                        }`}
+                                      >
+                                        {netMargin}%
+                                      </span>
+                                    </div>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -758,14 +797,24 @@ export function DashboardFinancialInventoryGraphs({
                       stroke="#059669"
                       strokeWidth={2.2}
                       fill="url(#finOverviewSalesFill)"
+                      activeDot={{ r: 5, fill: '#059669', stroke: '#FFFFFF', strokeWidth: 2 }}
+                      isAnimationActive={true}
+                      animationBegin={40}
+                      animationDuration={820}
+                      animationEasing="ease-out"
                     />
                     <Bar
                       dataKey="purchases"
                       name="Purchases"
                       fill="#F59E0B"
-                      fillOpacity={0.78}
-                      radius={[4, 4, 0, 0]}
+                      fillOpacity={0.82}
+                      radius={[5, 5, 0, 0]}
                       barSize={range === '30d' ? 6 : range === '1d' ? 36 : 16}
+                      isAnimationActive={true}
+                      animationBegin={140}
+                      animationDuration={720}
+                      animationEasing="ease-out"
+                      activeBar={{ fill: '#D97706', fillOpacity: 1 }}
                     />
                     {isAdmin && (
                       <Line
@@ -775,7 +824,11 @@ export function DashboardFinancialInventoryGraphs({
                         stroke="#4F46E5"
                         strokeWidth={2.2}
                         dot={range !== '30d' ? { r: 3, fill: '#4F46E5', strokeWidth: 0 } : false}
-                        activeDot={{ r: 5 }}
+                        activeDot={{ r: 5.5, fill: '#4F46E5', stroke: '#FFFFFF', strokeWidth: 2 }}
+                        isAnimationActive={true}
+                        animationBegin={240}
+                        animationDuration={860}
+                        animationEasing="ease-out"
                       />
                     )}
                   </ComposedChart>
@@ -805,134 +858,21 @@ export function DashboardFinancialInventoryGraphs({
           </div>
           )}
 
-          {/* Secondary Chart: Stock Valuation by Category (5 cols or full-width) */}
+          {/* Secondary Chart: Stock Value by Category Pie Chart (5 cols or full-width) */}
           {(overviewLayout === 'both' || overviewLayout === 'stock_value') && (
-          <div
-            className={`${
-              overviewLayout === 'both' ? 'xl:col-span-5 ' : ''
-            }bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col`}
-          >
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <div>
-                <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
-                  {lang === 'te' ? 'వర్గాల వారీ స్టాక్ విలువ' : 'Stock Value by Category'}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {lang === 'te'
-                    ? 'కొనుగోలు ధర vs రిటైల్ విలువ (₹)'
-                    : 'Purchase cost vs retail value across categories'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenInventory
-                    ? onOpenInventory({ tab: 'products', categoryFilter: 'all' })
-                    : onNavigate?.('inventory')
-                }
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <span>{lang === 'te' ? 'స్టాక్' : 'Inventory'}</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {inventoryAnalytics.categorySeries.length > 0 ? (
-              <div className="h-[270px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={inventoryAnalytics.categorySeries}
-                    layout="vertical"
-                    margin={{ top: 4, right: 12, left: 6, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E2E8F0" />
-                    <XAxis
-                      type="number"
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={formatCompactINR}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="label"
-                      width={96}
-                      tick={{ fontSize: 11, fill: '#334155', fontWeight: 500 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      cursor={{ fill: '#F8FAFC' }}
-                      content={({ active, payload }) => {
-                        if (!active || !payload?.length) return null;
-                        const row = payload[0]?.payload;
-                        if (!row) return null;
-                        return (
-                          <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[195px]">
-                            <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
-                              {row.label}
-                            </div>
-                            <div className="space-y-1.5 font-mono-num tabular-nums">
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Cost Value</span>
-                                <span className="font-semibold text-sky-700">
-                                  {formatCurrency(row.costValue)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Retail Value</span>
-                                <span className="font-semibold text-emerald-700">
-                                  {formatCurrency(row.retailValue)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-4 pt-1 border-t border-slate-100">
-                                <span className="text-slate-600">Est. Margin</span>
-                                <span className="font-bold text-indigo-700">
-                                  {formatCurrency(row.projectedMargin)}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-600 pt-0.5">
-                                {row.units.toLocaleString()} {row.units === 1 ? 'unit' : 'units'} · {row.productCount} {row.productCount === 1 ? 'product' : 'products'}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      }}
-                    />
-                    <Legend
-                      iconType="circle"
-                      iconSize={8}
-                      wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }}
-                    />
-                    <Bar
-                      dataKey="costValue"
-                      name="Cost Value"
-                      fill="#0284C7"
-                      radius={[0, 4, 4, 0]}
-                      barSize={10}
-                    />
-                    <Bar
-                      dataKey="retailValue"
-                      name="Retail Value"
-                      fill="#059669"
-                      radius={[0, 4, 4, 0]}
-                      barSize={10}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            ) : (
-              <div className="h-[270px] flex flex-col items-center justify-center text-center px-4">
-                <p className="text-sm font-semibold text-slate-700">
-                  {lang === 'te' ? 'స్టాక్ బ్యాచ్‌లు లేవు' : 'No stock batches yet'}
-                </p>
-                <p className="text-xs text-slate-500 mt-1">
-                  {lang === 'te'
-                    ? 'కొనుగోలు ఇన్వాయిస్ నమోదు చేస్తే వర్గాల వారీ విలువ కనిపిస్తుంది.'
-                    : 'Add products or record a purchase to view stock valuation.'}
-                </p>
-              </div>
-            )}
+          <div className={overviewLayout === 'both' ? 'xl:col-span-5 flex flex-col' : 'w-full'}>
+            <StockValueCategoryPieChart
+              products={products}
+              batches={batches}
+              isAdmin={isAdmin}
+              lang={lang}
+              compact={overviewLayout === 'both'}
+              onOpenInventory={() =>
+                onOpenInventory
+                  ? onOpenInventory({ tab: 'stock_value', categoryFilter: 'all' })
+                  : onNavigate?.('inventory')
+              }
+            />
           </div>
           )}
         </div>
@@ -942,7 +882,7 @@ export function DashboardFinancialInventoryGraphs({
       {/* VIEW 2: SALES & PROFIT DEEP DIVE                                      */}
       {/* ===================================================================== */}
       {activeView === 'financials' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 finance-card-stagger">
           {/* Revenue, Costs & Profit Deep-Dive Chart (8 cols) */}
           <div className="xl:col-span-8 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
@@ -971,7 +911,7 @@ export function DashboardFinancialInventoryGraphs({
             </div>
 
             {hasFinancialData ? (
-              <div className="h-[310px] w-full">
+              <div className="h-[310px] w-full chart-card-enter">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
                     data={financialAnalytics.buckets}
@@ -992,51 +932,77 @@ export function DashboardFinancialInventoryGraphs({
                       tickFormatter={formatCompactINR}
                     />
                     <Tooltip
-                      cursor={{ fill: '#F8FAFC' }}
+                      cursor={{ fill: 'rgba(15, 118, 110, 0.06)', radius: 6 }}
+                      wrapperStyle={{ zIndex: 30, outline: 'none' }}
                       content={({ active, payload }) => {
                         if (!active || !payload?.length) return null;
                         const row = payload[0]?.payload;
                         if (!row) return null;
+                        const netMargin =
+                          row.billedSales > 0
+                            ? round2((row.netProfit / row.billedSales) * 100)
+                            : 0;
                         return (
-                          <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[215px]">
-                            <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
-                              {row.fullLabel}
+                          <div className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200/90 border-t-[3px] border-t-emerald-600 rounded-xl shadow-xl p-3 text-xs min-w-[225px]">
+                            <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                              <span>{row.fullLabel}</span>
+                              <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md font-mono-num">
+                                {row.invoiceCount} {row.invoiceCount === 1 ? 'bill' : 'bills'}
+                              </span>
                             </div>
                             <div className="space-y-1.5 font-mono-num tabular-nums">
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Billed Sales</span>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                  <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                                  Billed Sales
+                                </span>
                                 <span className="font-semibold text-emerald-700">
                                   {formatCurrency(row.billedSales)}
                                 </span>
                               </div>
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Purchases</span>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                                  Purchases
+                                </span>
                                 <span className="font-semibold text-amber-700">
                                   {formatCurrency(row.purchases)}
                                 </span>
                               </div>
                               {isAdmin && (
                                 <>
-                                  <div className="flex justify-between gap-4">
-                                    <span className="text-slate-600">Batch COGS</span>
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
+                                      Batch COGS
+                                    </span>
                                     <span className="font-semibold text-slate-700">
                                       {formatCurrency(row.cogs)}
                                     </span>
                                   </div>
-                                  <div className="flex justify-between gap-4">
-                                    <span className="text-slate-600">Expenses</span>
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                                      Expenses
+                                    </span>
                                     <span className="font-semibold text-rose-600">
                                       {formatCurrency(row.expenses)}
                                     </span>
                                   </div>
-                                  <div className="flex justify-between gap-4">
-                                    <span className="text-slate-600">Gross Profit</span>
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-slate-800 shrink-0" />
+                                      Gross Profit
+                                    </span>
                                     <span className="font-semibold text-slate-900">
                                       {formatCurrency(row.grossProfit)}
                                     </span>
                                   </div>
-                                  <div className="flex justify-between gap-4 pt-1.5 mt-1 border-t border-slate-100">
-                                    <span className="font-semibold text-slate-900">Net Profit</span>
+                                  <div className="flex items-center justify-between gap-4 pt-1.5 mt-1 border-t border-slate-100">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 font-sans">
+                                      <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
+                                      Net Profit
+                                    </span>
                                     <span
                                       className={`font-bold ${
                                         row.netProfit >= 0 ? 'text-indigo-700' : 'text-rose-600'
@@ -1045,6 +1011,20 @@ export function DashboardFinancialInventoryGraphs({
                                       {formatCurrency(row.netProfit)}
                                     </span>
                                   </div>
+                                  {row.billedSales > 0 && (
+                                    <div className="flex items-center justify-between gap-4 text-[11px]">
+                                      <span className="text-slate-500 font-sans">Net Margin</span>
+                                      <span
+                                        className={`font-semibold px-1.5 py-0.5 rounded-md ${
+                                          netMargin >= 0
+                                            ? 'bg-indigo-50 text-indigo-700'
+                                            : 'bg-rose-50 text-rose-600'
+                                        }`}
+                                      >
+                                        {netMargin}%
+                                      </span>
+                                    </div>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -1062,23 +1042,38 @@ export function DashboardFinancialInventoryGraphs({
                       dataKey="billedSales"
                       name="Sales"
                       fill="#059669"
-                      radius={[4, 4, 0, 0]}
+                      radius={[5, 5, 0, 0]}
                       barSize={range === '30d' ? 6 : range === '1d' ? 32 : 16}
+                      isAnimationActive={true}
+                      animationBegin={40}
+                      animationDuration={720}
+                      animationEasing="ease-out"
+                      activeBar={{ fill: '#047857' }}
                     />
                     <Bar
                       dataKey="purchases"
                       name="Purchases"
                       fill="#F59E0B"
-                      radius={[4, 4, 0, 0]}
+                      radius={[5, 5, 0, 0]}
                       barSize={range === '30d' ? 6 : range === '1d' ? 32 : 16}
+                      isAnimationActive={true}
+                      animationBegin={130}
+                      animationDuration={720}
+                      animationEasing="ease-out"
+                      activeBar={{ fill: '#D97706' }}
                     />
                     {isAdmin && (
                       <Bar
                         dataKey="expenses"
                         name="Expenses"
                         fill="#E11D48"
-                        radius={[4, 4, 0, 0]}
+                        radius={[5, 5, 0, 0]}
                         barSize={range === '30d' ? 6 : range === '1d' ? 32 : 16}
+                        isAnimationActive={true}
+                        animationBegin={220}
+                        animationDuration={720}
+                        animationEasing="ease-out"
+                        activeBar={{ fill: '#BE123C' }}
                       />
                     )}
                     {isAdmin && (
@@ -1090,6 +1085,11 @@ export function DashboardFinancialInventoryGraphs({
                         strokeWidth={2}
                         strokeDasharray="4 3"
                         dot={false}
+                        activeDot={{ r: 4.5, fill: '#0F172A', stroke: '#FFFFFF', strokeWidth: 2 }}
+                        isAnimationActive={true}
+                        animationBegin={280}
+                        animationDuration={850}
+                        animationEasing="ease-out"
                       />
                     )}
                     {isAdmin && (
@@ -1100,6 +1100,11 @@ export function DashboardFinancialInventoryGraphs({
                         stroke="#4F46E5"
                         strokeWidth={2.4}
                         dot={range !== '30d' ? { r: 3.5, fill: '#4F46E5', strokeWidth: 0 } : false}
+                        activeDot={{ r: 5.5, fill: '#4F46E5', stroke: '#FFFFFF', strokeWidth: 2 }}
+                        isAnimationActive={true}
+                        animationBegin={340}
+                        animationDuration={900}
+                        animationEasing="ease-out"
                       />
                     )}
                   </ComposedChart>
@@ -1120,7 +1125,7 @@ export function DashboardFinancialInventoryGraphs({
           </div>
 
           {/* Payment Mode Mix (4 cols) */}
-          <div className="xl:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+          <div className="xl:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between chart-card-enter">
             <div>
               <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
                 {lang === 'te' ? 'చెల్లింపు విధానాల విభజన' : 'Payment Mode Split'}
@@ -1130,50 +1135,168 @@ export function DashboardFinancialInventoryGraphs({
               </p>
             </div>
 
-            {financialAnalytics.paymentSeries.length > 0 ? (
+            {financialAnalytics.paymentSeries.length > 0 ? (() => {
+              const paymentTotal = financialAnalytics.paymentSeries.reduce(
+                (s, x) => s + x.amount,
+                0
+              );
+              const hoveredPayment = hoveredPaymentMode
+                ? financialAnalytics.paymentSeries.find((r) => r.mode === hoveredPaymentMode) || null
+                : null;
+              const hoveredPaymentPct =
+                hoveredPayment && paymentTotal > 0
+                  ? Math.round((hoveredPayment.amount / paymentTotal) * 100)
+                  : 0;
+
+              return (
               <>
-                <div className="h-[195px] w-full my-2">
+                <div className="relative h-[205px] w-full my-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={financialAnalytics.paymentSeries}
                         dataKey="amount"
                         nameKey="mode"
-                        innerRadius={54}
+                        innerRadius={56}
                         outerRadius={80}
                         paddingAngle={3}
-                        stroke="none"
+                        stroke="#FFFFFF"
+                        strokeWidth={2}
+                        isAnimationActive={true}
+                        animationBegin={100}
+                        animationDuration={820}
+                        animationEasing="ease-out"
+                        onMouseLeave={() => setHoveredPaymentMode(null)}
+                        shape={(props: PieSectorShapeProps) => {
+                          const row = financialAnalytics.paymentSeries[props.index];
+                          const isHovered =
+                            Boolean(props.isActive) ||
+                            (hoveredPaymentMode !== null && row?.mode === hoveredPaymentMode);
+                          const isDimmed = hoveredPaymentMode !== null && !isHovered;
+                          const baseOuter = Number(props.outerRadius) || 0;
+                          const baseInner = Number(props.innerRadius) || 0;
+                          return (
+                            <g
+                              className="pie-slice-smooth cursor-pointer"
+                              style={{ opacity: isDimmed ? 0.42 : 1 }}
+                              onMouseEnter={() => {
+                                if (row) setHoveredPaymentMode(row.mode);
+                              }}
+                              onMouseLeave={() => setHoveredPaymentMode(null)}
+                            >
+                              {isHovered && (
+                                <Sector
+                                  cx={props.cx}
+                                  cy={props.cy}
+                                  innerRadius={baseOuter + 3}
+                                  outerRadius={baseOuter + 6}
+                                  startAngle={props.startAngle}
+                                  endAngle={props.endAngle}
+                                  fill={props.fill}
+                                  opacity={0.22}
+                                />
+                              )}
+                              <Sector
+                                cx={props.cx}
+                                cy={props.cy}
+                                innerRadius={isHovered ? Math.max(0, baseInner - 2) : baseInner}
+                                outerRadius={isHovered ? baseOuter + 5 : baseOuter}
+                                startAngle={props.startAngle}
+                                endAngle={props.endAngle}
+                                fill={props.fill}
+                                stroke="#FFFFFF"
+                                strokeWidth={2}
+                                cornerRadius={3}
+                              />
+                            </g>
+                          );
+                        }}
                       >
                         {financialAnalytics.paymentSeries.map((entry) => (
                           <Cell key={entry.mode} fill={entry.color} />
                         ))}
                       </Pie>
                       <Tooltip
-                        formatter={(val) => formatCurrency(Number(val) || 0)}
-                        contentStyle={{
-                          borderRadius: '10px',
-                          border: '1px solid #E2E8F0',
-                          fontSize: '12px',
+                        wrapperStyle={{ zIndex: 30, outline: 'none' }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const row = payload[0]?.payload;
+                          if (!row) return null;
+                          const pct =
+                            paymentTotal > 0 ? Math.round((row.amount / paymentTotal) * 100) : 0;
+                          return (
+                            <div
+                              className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-xl shadow-xl p-3 text-xs min-w-[180px]"
+                              style={{ borderTop: `3px solid ${row.color}` }}
+                            >
+                              <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                                  <span className={`w-2.5 h-2.5 rounded-full ${row.swatchClass}`} />
+                                  {row.mode}
+                                </span>
+                                <span
+                                  className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded-md"
+                                  style={{ backgroundColor: `${row.color}1A`, color: row.color }}
+                                >
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-3 font-mono-num tabular-nums">
+                                <span className="text-slate-500 font-sans">Amount</span>
+                                <span className="font-bold text-slate-900">
+                                  {formatCurrency(row.amount)}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-1 font-mono-num">
+                                of {formatCurrency(paymentTotal)} total
+                              </div>
+                            </div>
+                          );
                         }}
                       />
                     </PieChart>
                   </ResponsiveContainer>
+
+                  {/* Center Callout */}
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                    <span
+                      className="text-[10.5px] font-semibold uppercase tracking-wide transition-colors duration-200"
+                      style={{ color: hoveredPayment ? hoveredPayment.color : '#64748B' }}
+                    >
+                      {hoveredPayment ? hoveredPayment.mode : lang === 'te' ? 'మొత్తం' : 'Total'}
+                    </span>
+                    <span className="font-mono-num tabular-nums text-sm sm:text-base font-bold text-slate-900 mt-0.5">
+                      {formatCompactINR(hoveredPayment ? hoveredPayment.amount : paymentTotal)}
+                    </span>
+                    {hoveredPayment && (
+                      <span className="text-[10.5px] font-mono-num text-slate-500">
+                        {hoveredPaymentPct}%
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="divide-y divide-slate-100 border-t border-slate-100">
+                <div
+                  className="divide-y divide-slate-100 border-t border-slate-100"
+                  onMouseLeave={() => setHoveredPaymentMode(null)}
+                >
                   {financialAnalytics.paymentSeries.map((row) => {
-                    const total = financialAnalytics.paymentSeries.reduce(
-                      (s, x) => s + x.amount,
-                      0
-                    );
-                    const pct = total > 0 ? Math.round((row.amount / total) * 100) : 0;
+                    const pct = paymentTotal > 0 ? Math.round((row.amount / paymentTotal) * 100) : 0;
+                    const isRowHovered = hoveredPaymentMode === row.mode;
                     return (
                       <div
                         key={row.mode}
-                        className="flex items-center justify-between text-xs py-2.5"
+                        onMouseEnter={() => setHoveredPaymentMode(row.mode)}
+                        className={`flex items-center justify-between text-xs py-2.5 px-1.5 -mx-1.5 rounded-lg transition-all duration-150 ${
+                          isRowHovered ? 'bg-slate-50 shadow-2xs' : ''
+                        } ${hoveredPaymentMode !== null && !isRowHovered ? 'opacity-60' : 'opacity-100'}`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${row.swatchClass}`} />
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform duration-150 ${row.swatchClass} ${
+                              isRowHovered ? 'scale-125' : ''
+                            }`}
+                          />
                           <span className="font-semibold text-slate-800">{row.mode}</span>
                         </div>
                         <div className="font-mono-num tabular-nums text-right">
@@ -1187,7 +1310,8 @@ export function DashboardFinancialInventoryGraphs({
                   })}
                 </div>
               </>
-            ) : (
+              );
+            })() : (
               <div className="h-[240px] flex items-center justify-center text-xs text-slate-600 text-center">
                 {lang === 'te'
                   ? 'ఈ కాలంలో చెల్లింపుల డేటా లేదు'
@@ -1202,7 +1326,7 @@ export function DashboardFinancialInventoryGraphs({
       {/* VIEW 3: INVENTORY VALUATION & STOCK HEALTH                            */}
       {/* ===================================================================== */}
       {activeView === 'inventory' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 finance-card-stagger">
           {/* Category Stock Valuation & Projected Margin (7 cols) */}
           <div className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
@@ -1233,7 +1357,7 @@ export function DashboardFinancialInventoryGraphs({
             </div>
 
             {inventoryAnalytics.categorySeries.length > 0 ? (
-              <div className="h-[310px] w-full">
+              <div className="h-[310px] w-full chart-card-enter">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={inventoryAnalytics.categorySeries}
@@ -1257,36 +1381,53 @@ export function DashboardFinancialInventoryGraphs({
                       tickFormatter={formatCompactINR}
                     />
                     <Tooltip
-                      cursor={{ fill: '#F8FAFC' }}
+                      cursor={{ fill: 'rgba(2, 132, 199, 0.06)', radius: 6 }}
+                      wrapperStyle={{ zIndex: 30, outline: 'none' }}
                       content={({ active, payload }) => {
                         if (!active || !payload?.length) return null;
                         const row = payload[0]?.payload;
                         if (!row) return null;
+                        const marginPct =
+                          row.retailValue > 0
+                            ? round2((row.projectedMargin / row.retailValue) * 100)
+                            : 0;
                         return (
-                          <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs min-w-[205px]">
-                            <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100">
-                              {row.label}
+                          <div className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200/90 border-t-[3px] border-t-sky-600 rounded-xl shadow-xl p-3 text-xs min-w-[220px]">
+                            <div className="font-semibold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                              <span>{row.label}</span>
+                              <span className="text-[11px] font-medium text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-md font-mono-num">
+                                {marginPct}%
+                              </span>
                             </div>
                             <div className="space-y-1.5 font-mono-num tabular-nums">
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Purchase Cost</span>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                  <span className="w-2 h-2 rounded-full bg-sky-600 shrink-0" />
+                                  Purchase Cost
+                                </span>
                                 <span className="font-semibold text-sky-700">
                                   {formatCurrency(row.costValue)}
                                 </span>
                               </div>
-                              <div className="flex justify-between gap-4">
-                                <span className="text-slate-600">Retail Value</span>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600 font-sans">
+                                  <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                                  Retail Value
+                                </span>
                                 <span className="font-semibold text-emerald-700">
                                   {formatCurrency(row.retailValue)}
                                 </span>
                               </div>
-                              <div className="flex justify-between gap-4 pt-1 border-t border-slate-100">
-                                <span className="text-slate-600">Est. Margin</span>
+                              <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-100">
+                                <span className="inline-flex items-center gap-1.5 text-slate-700 font-sans font-medium">
+                                  <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
+                                  Est. Margin
+                                </span>
                                 <span className="font-bold text-indigo-700">
                                   {formatCurrency(row.projectedMargin)}
                                 </span>
                               </div>
-                              <div className="text-[11px] text-slate-600 pt-0.5">
+                              <div className="text-[11px] text-slate-500 pt-0.5">
                                 {row.units.toLocaleString()} {row.units === 1 ? 'unit' : 'units'} · {row.productCount} {row.productCount === 1 ? 'SKU' : 'SKUs'}
                               </div>
                             </div>
@@ -1303,22 +1444,37 @@ export function DashboardFinancialInventoryGraphs({
                       dataKey="costValue"
                       name="Purchase Cost"
                       fill="#0284C7"
-                      radius={[4, 4, 0, 0]}
+                      radius={[5, 5, 0, 0]}
                       barSize={18}
+                      isAnimationActive={true}
+                      animationBegin={50}
+                      animationDuration={720}
+                      animationEasing="ease-out"
+                      activeBar={{ fill: '#0369A1' }}
                     />
                     <Bar
                       dataKey="retailValue"
                       name="Retail Value"
                       fill="#059669"
-                      radius={[4, 4, 0, 0]}
+                      radius={[5, 5, 0, 0]}
                       barSize={18}
+                      isAnimationActive={true}
+                      animationBegin={140}
+                      animationDuration={720}
+                      animationEasing="ease-out"
+                      activeBar={{ fill: '#047857' }}
                     />
                     <Bar
                       dataKey="projectedMargin"
                       name="Est. Margin"
                       fill="#4F46E5"
-                      radius={[4, 4, 0, 0]}
+                      radius={[5, 5, 0, 0]}
                       barSize={18}
+                      isAnimationActive={true}
+                      animationBegin={230}
+                      animationDuration={720}
+                      animationEasing="ease-out"
+                      activeBar={{ fill: '#4338CA' }}
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -1331,7 +1487,7 @@ export function DashboardFinancialInventoryGraphs({
           </div>
 
           {/* Stock Health Breakdown Donut + Clickable Drill-Down Rows (5 cols) */}
-          <div className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+          <div className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between chart-card-enter">
             <div>
               <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
                 {lang === 'te' ? 'స్టాక్ ఆరోగ్య స్థితి' : 'Stock Health Breakdown'}
@@ -1345,42 +1501,166 @@ export function DashboardFinancialInventoryGraphs({
               </p>
             </div>
 
-            {inventoryAnalytics.healthSeries.length > 0 ? (
+            {inventoryAnalytics.healthSeries.length > 0 ? (() => {
+              const hoveredHealth = hoveredHealthKey
+                ? inventoryAnalytics.healthSeries.find((h) => h.key === hoveredHealthKey) || null
+                : null;
+              const hoveredHealthPct =
+                hoveredHealth && inventoryAnalytics.totalProducts > 0
+                  ? Math.round((hoveredHealth.value / inventoryAnalytics.totalProducts) * 100)
+                  : 0;
+
+              return (
               <>
-                <div className="h-[195px] w-full my-2">
+                <div className="relative h-[205px] w-full my-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={inventoryAnalytics.healthSeries}
                         dataKey="value"
                         nameKey="name"
-                        innerRadius={54}
+                        innerRadius={56}
                         outerRadius={80}
                         paddingAngle={3}
-                        stroke="none"
+                        stroke="#FFFFFF"
+                        strokeWidth={2}
+                        isAnimationActive={true}
+                        animationBegin={90}
+                        animationDuration={820}
+                        animationEasing="ease-out"
+                        onMouseLeave={() => setHoveredHealthKey(null)}
+                        shape={(props: PieSectorShapeProps) => {
+                          const item = inventoryAnalytics.healthSeries[props.index];
+                          const isHovered =
+                            Boolean(props.isActive) ||
+                            (hoveredHealthKey !== null && item?.key === hoveredHealthKey);
+                          const isDimmed = hoveredHealthKey !== null && !isHovered;
+                          const baseOuter = Number(props.outerRadius) || 0;
+                          const baseInner = Number(props.innerRadius) || 0;
+                          return (
+                            <g
+                              className="pie-slice-smooth cursor-pointer"
+                              style={{ opacity: isDimmed ? 0.42 : 1 }}
+                              onMouseEnter={() => {
+                                if (item) setHoveredHealthKey(item.key);
+                              }}
+                              onMouseLeave={() => setHoveredHealthKey(null)}
+                              onClick={() => {
+                                if (!item) return;
+                                const targetFilter: InventoryFilterPayload =
+                                  item.key === 'low' || item.key === 'out'
+                                    ? { tab: 'low_stock' }
+                                    : item.key === 'expiry'
+                                      ? { tab: 'near_expiry' }
+                                      : { tab: 'products', categoryFilter: 'all' };
+                                if (onOpenInventory) onOpenInventory(targetFilter);
+                                else onNavigate?.('inventory');
+                              }}
+                            >
+                              {isHovered && (
+                                <Sector
+                                  cx={props.cx}
+                                  cy={props.cy}
+                                  innerRadius={baseOuter + 3}
+                                  outerRadius={baseOuter + 6}
+                                  startAngle={props.startAngle}
+                                  endAngle={props.endAngle}
+                                  fill={props.fill}
+                                  opacity={0.22}
+                                />
+                              )}
+                              <Sector
+                                cx={props.cx}
+                                cy={props.cy}
+                                innerRadius={isHovered ? Math.max(0, baseInner - 2) : baseInner}
+                                outerRadius={isHovered ? baseOuter + 5 : baseOuter}
+                                startAngle={props.startAngle}
+                                endAngle={props.endAngle}
+                                fill={props.fill}
+                                stroke="#FFFFFF"
+                                strokeWidth={2}
+                                cornerRadius={3}
+                              />
+                            </g>
+                          );
+                        }}
                       >
                         {inventoryAnalytics.healthSeries.map((entry) => (
                           <Cell key={entry.key} fill={entry.color} />
                         ))}
                       </Pie>
                       <Tooltip
-                        formatter={(val) => [`${val} ${Number(val) === 1 ? 'product' : 'products'}`, 'Count']}
-                        contentStyle={{
-                          borderRadius: '10px',
-                          border: '1px solid #E2E8F0',
-                          fontSize: '12px',
+                        wrapperStyle={{ zIndex: 30, outline: 'none' }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const item = payload[0]?.payload;
+                          if (!item) return null;
+                          const pct =
+                            inventoryAnalytics.totalProducts > 0
+                              ? Math.round((item.value / inventoryAnalytics.totalProducts) * 100)
+                              : 0;
+                          return (
+                            <div
+                              className="chart-tooltip-pop bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-xl shadow-xl p-3 text-xs min-w-[180px]"
+                              style={{ borderTop: `3px solid ${item.color}` }}
+                            >
+                              <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                                  <span className={`w-2.5 h-2.5 rounded-full ${item.swatchClass}`} />
+                                  {item.name}
+                                </span>
+                                <span
+                                  className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded-md"
+                                  style={{ backgroundColor: `${item.color}1A`, color: item.color }}
+                                >
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-3 font-mono-num tabular-nums">
+                                <span className="text-slate-500 font-sans">Products</span>
+                                <span className="font-bold text-slate-900">
+                                  {item.value} {item.value === 1 ? 'SKU' : 'SKUs'}
+                                </span>
+                              </div>
+                              <div className="text-[10.5px] text-sky-700 mt-1 font-medium">
+                                {lang === 'te' ? 'వివరాల కోసం క్లిక్ చేయండి' : 'Click slice to inspect items'}
+                              </div>
+                            </div>
+                          );
                         }}
                       />
                     </PieChart>
                   </ResponsiveContainer>
+
+                  {/* Center Callout */}
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                    <span
+                      className="text-[10.5px] font-semibold uppercase tracking-wide max-w-[100px] truncate transition-colors duration-200"
+                      style={{ color: hoveredHealth ? hoveredHealth.color : '#64748B' }}
+                    >
+                      {hoveredHealth ? hoveredHealth.name : lang === 'te' ? 'మొత్తం SKUs' : 'Total SKUs'}
+                    </span>
+                    <span className="font-mono-num tabular-nums text-base font-bold text-slate-900 mt-0.5">
+                      {hoveredHealth ? hoveredHealth.value : inventoryAnalytics.totalProducts}
+                    </span>
+                    {hoveredHealth && (
+                      <span className="text-[10.5px] font-mono-num text-slate-500">
+                        {hoveredHealthPct}%
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="divide-y divide-slate-100 border-t border-slate-100">
+                <div
+                  className="divide-y divide-slate-100 border-t border-slate-100"
+                  onMouseLeave={() => setHoveredHealthKey(null)}
+                >
                   {inventoryAnalytics.healthSeries.map((item) => {
                     const pct =
                       inventoryAnalytics.totalProducts > 0
                         ? Math.round((item.value / inventoryAnalytics.totalProducts) * 100)
                         : 0;
+                    const isRowHovered = hoveredHealthKey === item.key;
                     const targetFilter: InventoryFilterPayload =
                       item.key === 'low' || item.key === 'out'
                         ? { tab: 'low_stock' }
@@ -1392,28 +1672,40 @@ export function DashboardFinancialInventoryGraphs({
                       <button
                         key={item.key}
                         type="button"
+                        onMouseEnter={() => setHoveredHealthKey(item.key)}
                         onClick={() =>
                           onOpenInventory
                             ? onOpenInventory(targetFilter)
                             : onNavigate?.('inventory')
                         }
-                        className="w-full flex items-center justify-between text-xs py-2.5 px-1.5 -mx-1.5 rounded-lg hover:bg-slate-50 transition-colors text-left"
+                        className={`w-full flex items-center justify-between text-xs py-2.5 px-1.5 -mx-1.5 rounded-lg transition-all duration-150 text-left cursor-pointer ${
+                          isRowHovered ? 'bg-slate-50 shadow-2xs' : 'hover:bg-slate-50'
+                        } ${hoveredHealthKey !== null && !isRowHovered ? 'opacity-60' : 'opacity-100'}`}
                       >
                         <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${item.swatchClass}`} />
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform duration-150 ${item.swatchClass} ${
+                              isRowHovered ? 'scale-125' : ''
+                            }`}
+                          />
                           <span className="font-semibold text-slate-800">{item.name}</span>
                         </div>
                         <div className="font-mono-num tabular-nums flex items-center gap-2">
                           <span className="font-semibold text-slate-900">{item.value}</span>
                           <span className="text-slate-600 w-8 text-right">{pct}%</span>
-                          <ArrowUpRight className="w-3.5 h-3.5 text-slate-500" />
+                          <ArrowUpRight
+                            className={`w-3.5 h-3.5 transition-all duration-150 ${
+                              isRowHovered ? 'text-sky-600 translate-x-0.5 -translate-y-0.5' : 'text-slate-500'
+                            }`}
+                          />
                         </div>
                       </button>
                     );
                   })}
                 </div>
               </>
-            ) : (
+              );
+            })() : (
               <div className="h-[240px] flex items-center justify-center text-xs text-slate-600">
                 {lang === 'te' ? 'మందులు నమోదు కాలేదు' : 'No active products found.'}
               </div>

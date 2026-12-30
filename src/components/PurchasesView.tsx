@@ -738,8 +738,8 @@ export function PurchasesView({
       label: lang === 'te' ? 'మాన్యువల్ ఇన్‌వాయిస్' : 'Manual Invoice',
       count: activeTab === 'manual' && filledRowCount > 0 ? filledRowCount : undefined,
       icon: Receipt,
-      activeCls: 'bg-slate-900 text-white shadow-xs',
-      idleIcon: 'text-slate-700',
+      activeCls: 'bg-amber-600 text-white shadow-xs',
+      idleIcon: 'text-amber-700',
     },
     {
       id: 'invoices' as const,
@@ -758,11 +758,11 @@ export function PurchasesView({
       aria-label={t(lang, 'purchasesTitle')}
       className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
     >
-      {/* Clean Header + Top-Right Unified 3-Tab Switcher (matching Stock Inventory) */}
+      {/* Unified Header + Top-Right Stacked 3-Tab Card (matching Stock Inventory) */}
       <div className="px-4 sm:px-6 pt-4 pb-3.5 border-b border-slate-200 bg-white min-w-0">
-        <div className="flex items-start sm:items-center justify-between gap-3">
-          <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0 pt-0.5 sm:pt-0">
-            <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               {t(lang, 'purchasesTitle')}
             </h1>
             <span className="text-xs text-slate-500 font-mono-num tabular-nums">
@@ -779,11 +779,11 @@ export function PurchasesView({
             </span>
           </div>
 
-          {/* Unified 3-Tab Top-Right Control: OCR Invoice, Manual Invoice, Invoices */}
+          {/* Unified 3-Tab Top-Right Control (single-row on mobile and desktop) */}
           <div
             role="tablist"
             aria-label={lang === 'te' ? 'కొనుగోలు విభాగాలు' : 'Purchase workspace sections'}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl shrink-0"
+            className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0"
           >
             {purchaseNavItems.map((item) => {
               const Icon = item.icon;
@@ -799,23 +799,23 @@ export function PurchasesView({
                     if (item.id === 'ocr') setEntrySource('ocr');
                     if (item.id === 'manual' && !ocrPreviewName) setEntrySource('manual');
                   }}
-                  className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  className={`h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                     active
-                      ? item.activeCls
-                      : 'bg-white text-slate-800 hover:bg-slate-50'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Icon
-                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : item.idleIcon}`}
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-slate-900' : 'text-slate-500'}`}
                   />
-                  <span className="whitespace-nowrap">{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                   {item.count !== undefined && (
                     <span
-                      className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
-                        active ? 'text-white/90' : 'text-slate-500'
+                      className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap hidden sm:inline ${
+                        active ? 'text-slate-500' : 'text-slate-400'
                       }`}
                     >
-                      ({item.count})
+                      {item.count}
                     </span>
                   )}
                 </button>
@@ -1256,7 +1256,7 @@ export function PurchasesView({
                             {
                               id: 'all',
                               label: lang === 'te' ? 'అన్ని ఉత్పత్తులు' : 'All Products',
-                              active: 'bg-slate-900 text-white shadow-xs',
+                              active: 'bg-sky-600 text-white shadow-xs',
                               idle: 'text-slate-700 hover:text-slate-900 hover:bg-white/80',
                             },
                             {
@@ -1783,7 +1783,7 @@ export function PurchasesView({
                         id: 'all',
                         label: lang === 'te' ? 'అన్ని ఉత్పత్తులు' : 'All Products',
                         count: registerCounts.all,
-                        active: 'bg-slate-900 text-white shadow-xs',
+                        active: 'bg-sky-600 text-white shadow-xs',
                         idle: 'text-slate-700 hover:text-slate-900 hover:bg-white/80',
                       },
                       {

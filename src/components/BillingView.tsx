@@ -900,10 +900,37 @@ export function BillingView({
     setCart(cart.filter((_, i) => i !== idx));
   };
 
-  const handleCompleteSale = async () => {
+  const handleCompleteSale = async (overrideMode?: 'Cash' | 'UPI' | 'Credit' | 'Split') => {
     if (!shop || !operator) return;
     setErrorMsg('');
     setInfoMsg('');
+
+    const modeToUse = overrideMode || paymentMode;
+    const cashToUse =
+      modeToUse === 'Cash'
+        ? calc.grandTotal
+        : modeToUse === 'Split'
+          ? Math.max(0, Number(cashAmount) || 0)
+          : 0;
+    const upiToUse =
+      modeToUse === 'UPI'
+        ? calc.grandTotal
+        : modeToUse === 'Split'
+          ? Math.max(0, Number(upiAmount) || 0)
+          : 0;
+    const creditToUse =
+      modeToUse === 'Credit'
+        ? calc.grandTotal
+        : modeToUse === 'Split'
+          ? Math.max(0, Number(creditAmount) || 0)
+          : round2(Math.max(0, calc.grandTotal - (cashToUse + upiToUse)));
+    const receivedToUse =
+      modeToUse === 'Credit'
+        ? 0
+        : round2(Math.min(calc.grandTotal, Math.max(0, cashToUse + upiToUse)));
+    const balanceToUse = round2(Math.max(0, calc.grandTotal - receivedToUse));
+    const allocatedToUse = round2(cashToUse + upiToUse + creditToUse);
+    const remainingToUse = round2(calc.grandTotal - allocatedToUse);
 
     if (cart.length === 0) {
       setErrorMsg('Add at least one item or service to generate the invoice.');
@@ -919,25 +946,25 @@ export function BillingView({
         return;
       }
     }
-    if (paymentMode === 'Split') {
-      if (round2(effectiveCash + effectiveUpi) > round2(calc.grandTotal)) {
+    if (modeToUse === 'Split') {
+      if (round2(cashToUse + upiToUse) > round2(calc.grandTotal)) {
         setErrorMsg(
           `Split Cash + UPI (${formatCurrency(
-            effectiveCash + effectiveUpi
+            cashToUse + upiToUse
           )}) cannot exceed Grand Total (${formatCurrency(calc.grandTotal)}).`
         );
         return;
       }
-      if (Math.abs(splitRemaining) > 0.01) {
+      if (Math.abs(remainingToUse) > 0.01) {
         setErrorMsg(
           `Split payment (Cash + UPI + Credit = ${formatCurrency(
-            splitAllocated
+            allocatedToUse
           )}) must equal Grand Total (${formatCurrency(calc.grandTotal)}).`
         );
         return;
       }
     }
-    if ((effectiveBalance > 0 || (paymentMode === 'Split' && effectiveCredit > 0)) && !selectedCustomer) {
+    if ((balanceToUse > 0 || (modeToUse === 'Split' && creditToUse > 0)) && !selectedCustomer) {
       setErrorMsg('Select or register a customer to record a Credit / Balance Due invoice.');
       return;
     }
@@ -953,9 +980,9 @@ export function BillingView({
         walkInVillage,
         cartLines: cart,
         billDiscountPercent,
-        paymentMode,
-        cashAmount: effectiveCash,
-        upiAmount: effectiveUpi,
+        paymentMode: modeToUse,
+        cashAmount: cashToUse,
+        upiAmount: upiToUse,
         products,
       });
 
@@ -1642,6 +1669,8 @@ export function BillingView({
     label: string;
     count?: number;
     icon: React.ComponentType<{ className?: string }>;
+    activeCls: string;
+    idleIcon: string;
   }[] = [
     ...(canCreateSales
       ? [
@@ -1650,12 +1679,16 @@ export function BillingView({
             label: lang === 'te' ? 'POS బిల్లింగ్' : 'POS Billing',
             count: totalCartUnits > 0 ? totalCartUnits : undefined,
             icon: ShoppingCart,
+            activeCls: 'bg-emerald-600 text-white shadow-xs',
+            idleIcon: 'text-emerald-700',
           },
           {
             id: 'invoices' as const,
             label: lang === 'te' ? 'బిల్లులు' : 'Invoices',
             count: billHistoryCounts.all,
             icon: History,
+            activeCls: 'bg-sky-600 text-white shadow-xs',
+            idleIcon: 'text-sky-700',
           },
         ]
       : []),
@@ -1666,6 +1699,8 @@ export function BillingView({
             label: t(lang, 'navCustomers'),
             count: activeCustomers.length,
             icon: Users,
+            activeCls: 'bg-indigo-600 text-white shadow-xs',
+            idleIcon: 'text-indigo-700',
           },
         ]
       : []),
@@ -1901,11 +1936,11 @@ export function BillingView({
       aria-label={t(lang, 'navBilling')}
       className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
     >
-      {/* Clean Header + Top-Right Unified 3-Tab Switcher (matching Stock Inventory) */}
+      {/* Unified Header + Top-Right Stacked 3-Tab Card (matching Stock Inventory) */}
       <div className="px-4 sm:px-6 pt-4 pb-3.5 border-b border-slate-200 bg-white min-w-0">
-        <div className="flex items-start sm:items-center justify-between gap-3">
-          <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0 pt-0.5 sm:pt-0">
-            <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               {t(lang, 'navBilling')}
             </h1>
             {canCreateSales && (
@@ -1924,11 +1959,11 @@ export function BillingView({
             )}
           </div>
 
-          {/* Unified 3-Tab Top-Right Control: POS Billing, Invoices, Customers */}
+          {/* Unified 3-Tab Top-Right Control (single-row on mobile and desktop) */}
           <div
             role="tablist"
             aria-label={lang === 'te' ? 'అమ్మకాల విభాగాలు' : 'Sales workspace sections'}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl shrink-0"
+            className="flex sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0 overflow-x-auto no-scrollbar max-w-full"
           >
             {salesNavItems.map((item) => {
               const Icon = item.icon;
@@ -1940,25 +1975,25 @@ export function BillingView({
                   aria-selected={active}
                   type="button"
                   onClick={() => setActiveSalesTab(item.id)}
-                  className={`h-8 min-w-[96px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  className={`flex-1 sm:flex-none h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                     active
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-white text-slate-800 hover:bg-emerald-50/70'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Icon
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      active ? 'text-white' : 'text-emerald-700'
+                      active ? 'text-slate-900' : 'text-slate-500'
                     }`}
                   />
                   <span className="whitespace-nowrap">{item.label}</span>
                   {item.count !== undefined && (
                     <span
                       className={`font-mono-num tabular-nums text-[11px] whitespace-nowrap ${
-                        active ? 'text-white/90' : 'text-slate-500'
+                        active ? 'text-slate-500' : 'text-slate-400'
                       }`}
                     >
-                      ({item.count})
+                      {item.count}
                     </span>
                   )}
                 </button>
@@ -2131,9 +2166,9 @@ export function BillingView({
                         key={item.id}
                         type="button"
                         onClick={() => setCatalogFilter(item.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-[34px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           isActive
-                            ? 'bg-slate-900 text-white'
+                            ? 'bg-emerald-600 text-white shadow-xs'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                         }`}
                       >
@@ -2559,7 +2594,7 @@ export function BillingView({
                 <label className="block text-xs font-semibold text-slate-700">
                   {t(lang, 'paymentMode')}
                 </label>
-                <div className="grid grid-cols-4 gap-1 p-1 bg-slate-200/70 rounded-xl">
+                <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
                   {(['Cash', 'UPI', 'Credit', 'Split'] as const).map((mode) => (
                     <button
                       key={mode}
@@ -2573,10 +2608,10 @@ export function BillingView({
                           setCreditAmount('0');
                         }
                       }}
-                      className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                         paymentMode === mode
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       {mode}
@@ -2629,21 +2664,63 @@ export function BillingView({
                     </div>
 
                     {calc.grandTotal > 0 && (
-                      <p
-                        className={`text-[11px] font-semibold font-mono-num tabular-nums ${
-                          Math.abs(splitRemaining) <= 0.01
-                            ? 'text-emerald-700'
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <p
+                          className={`text-[11px] font-semibold font-mono-num tabular-nums ${
+                            Math.abs(splitRemaining) <= 0.01
+                              ? 'text-emerald-700'
+                              : splitRemaining > 0
+                                ? 'text-amber-700'
+                                : 'text-rose-700'
+                          }`}
+                        >
+                          {Math.abs(splitRemaining) <= 0.01
+                            ? `Balanced (${formatCurrency(splitAllocated)})`
                             : splitRemaining > 0
-                              ? 'text-amber-700'
-                              : 'text-rose-700'
-                        }`}
-                      >
-                        {Math.abs(splitRemaining) <= 0.01
-                          ? `Split balanced (${formatCurrency(splitAllocated)})`
-                          : splitRemaining > 0
-                            ? `Remaining to allocate: ${formatCurrency(splitRemaining)}`
-                            : `Exceeds total by ${formatCurrency(Math.abs(splitRemaining))}`}
-                      </p>
+                              ? `Left: ${formatCurrency(splitRemaining)}`
+                              : `Over: ${formatCurrency(Math.abs(splitRemaining))}`}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const half = Math.floor(calc.grandTotal / 2);
+                              setCashAmount(String(half));
+                              setUpiAmount(String(round2(calc.grandTotal - half)));
+                              setCreditAmount('0');
+                            }}
+                            className="text-slate-600 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                          >
+                            50/50
+                          </button>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextUpi = round2(Math.max(0, calc.grandTotal - (Number(cashAmount) || 0) - (Number(creditAmount) || 0)));
+                              setUpiAmount(String(nextUpi));
+                            }}
+                            className="text-slate-600 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                          >
+                            Rest UPI
+                          </button>
+                          {selectedCustomer && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextCredit = round2(Math.max(0, calc.grandTotal - (Number(cashAmount) || 0) - (Number(upiAmount) || 0)));
+                                  setCreditAmount(String(nextCredit));
+                                }}
+                                className="text-slate-600 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                              >
+                                Rest Due
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
@@ -2665,15 +2742,43 @@ export function BillingView({
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={saving || cart.length === 0}
-                onClick={handleCompleteSale}
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed rounded-xl shadow-sm transition-colors cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                {saving ? 'Saving Invoice...' : t(lang, 'completeSale')}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={saving || cart.length === 0}
+                  onClick={() => handleCompleteSale()}
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed rounded-xl shadow-xs transition-colors cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 shrink-0" />
+                  <span>
+                    {saving
+                      ? lang === 'te'
+                        ? 'సేవ్ అవుతోంది...'
+                        : 'Saving Invoice...'
+                      : `${t(lang, 'completeSale')} · ${paymentMode}`}
+                  </span>
+                </button>
+                {cart.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleCompleteSale('Cash')}
+                      className="h-9 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg disabled:opacity-45 cursor-pointer transition-colors"
+                    >
+                      <span>{lang === 'te' ? '1-ట్యాప్ నగదు' : '1-Tap Cash'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleCompleteSale('UPI')}
+                      className="h-9 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg disabled:opacity-45 cursor-pointer transition-colors"
+                    >
+                      <span>{lang === 'te' ? '1-ట్యాప్ UPI' : '1-Tap UPI'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -2765,9 +2870,9 @@ export function BillingView({
                         key={tab.id}
                         type="button"
                         onClick={() => setHistoryFilter(tab.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-[34px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           active
-                            ? 'bg-slate-900 text-white'
+                            ? 'bg-emerald-600 text-white shadow-xs'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                         }`}
                       >
@@ -3028,21 +3133,45 @@ export function BillingView({
                                 {inv.paymentMode}
                               </span>
                               <span aria-hidden="true">·</span>
-                              <span
-                                className={
-                                  inv.status === 'returned'
-                                    ? 'text-rose-600 font-semibold'
-                                    : inv.status === 'partial_return'
-                                      ? 'text-amber-700 font-semibold'
-                                      : 'text-emerald-700 font-medium'
+                              {(() => {
+                                const hasDue = inv.status !== 'returned' && inv.balanceDue > 0.009;
+                                const isFullyUnpaid = hasDue && inv.balanceDue >= inv.grandTotal - 0.01;
+                                if (inv.status === 'returned') {
+                                  return (
+                                    <span className="text-rose-600 font-semibold">
+                                      {lang === 'te' ? 'రిటర్న్' : 'Returned'}
+                                    </span>
+                                  );
                                 }
-                              >
-                                {inv.status === 'returned'
-                                  ? 'Returned'
-                                  : inv.status === 'partial_return'
-                                    ? 'Partial'
-                                    : 'Paid'}
-                              </span>
+                                if (inv.status === 'partial_return') {
+                                  return (
+                                    <span className="text-amber-700 font-semibold">
+                                      {lang === 'te' ? 'పాక్షిక రిటర్న్' : 'Partial Return'}
+                                    </span>
+                                  );
+                                }
+                                if (isFullyUnpaid) {
+                                  return (
+                                    <span className="invoice-badge-pulse-rose inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10.5px] font-semibold leading-none">
+                                      <span className="invoice-dot-pulse w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
+                                      {lang === 'te' ? 'చెల్లించలేదు' : 'Unpaid'}
+                                    </span>
+                                  );
+                                }
+                                if (hasDue) {
+                                  return (
+                                    <span className="invoice-badge-pulse-amber inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-semibold leading-none">
+                                      <span className="invoice-dot-pulse w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+                                      {lang === 'te' ? 'పాక్షికం' : 'Partially Paid'}
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <span className="text-emerald-700 font-medium">
+                                    {lang === 'te' ? 'చెల్లించారు' : 'Paid'}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -3141,15 +3270,16 @@ export function BillingView({
                                 {g.paymentMode}
                               </span>
                               <span aria-hidden="true">·</span>
-                              <span
-                                className={
-                                  g.paymentStatus === 'paid'
-                                    ? 'text-emerald-700 font-medium'
-                                    : 'text-amber-700 font-semibold'
-                                }
-                              >
-                                {g.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
-                              </span>
+                              {g.paymentStatus === 'paid' ? (
+                                <span className="text-emerald-700 font-medium">
+                                  {lang === 'te' ? 'చెల్లించారు' : 'Paid'}
+                                </span>
+                              ) : (
+                                <span className="invoice-badge-pulse-amber inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-semibold leading-none">
+                                  <span className="invoice-dot-pulse w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+                                  {lang === 'te' ? 'పెండింగ్' : 'Pending'}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -3263,15 +3393,16 @@ export function BillingView({
                               {c.paymentMode}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span
-                              className={
-                                c.paymentStatus === 'paid'
-                                  ? 'text-emerald-700 font-medium'
-                                  : 'text-amber-700 font-semibold'
-                              }
-                            >
-                              {c.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
-                            </span>
+                            {c.paymentStatus === 'paid' ? (
+                              <span className="text-emerald-700 font-medium">
+                                {lang === 'te' ? 'చెల్లించారు' : 'Paid'}
+                              </span>
+                            ) : (
+                              <span className="invoice-badge-pulse-amber inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-semibold leading-none">
+                                <span className="invoice-dot-pulse w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+                                {lang === 'te' ? 'పెండింగ్' : 'Pending'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -3340,16 +3471,16 @@ export function BillingView({
           }}
         >
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+            <div className="px-5 py-4 bg-emerald-50 border-b border-emerald-200 text-slate-900 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <GitMerge className="w-5 h-5 text-emerald-400" />
+                <GitMerge className="w-5 h-5 text-emerald-700" />
                 <div>
-                  <h3 className="font-display text-base font-bold">
+                  <h3 className="font-display text-base font-bold text-slate-900">
                     {lang === 'te'
                       ? 'బిల్లులను కొత్త సేల్స్ ఇన్‌వాయిస్‌గా విలీనం చేయండి'
                       : 'Merge Bills into New Sales Invoice'}
                   </h3>
-                  <p className="text-[11px] text-slate-200 font-mono-num">
+                  <p className="text-[11px] text-emerald-900 font-mono-num">
                     Next Invoice #{shop?.invoicePrefix}-{shop?.nextInvoiceSeq} · {totalSelectedBillsCount} {totalSelectedBillsCount === 1 ? 'bill' : 'bills'} · {mergedPreviewSummary.totalLineItems} item {mergedPreviewSummary.totalLineItems === 1 ? 'line' : 'lines'}
                   </p>
                 </div>
@@ -3358,7 +3489,7 @@ export function BillingView({
                 type="button"
                 disabled={mergingBills}
                 onClick={() => setMergeModalOpen(false)}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                className="p-2 rounded-lg bg-white border border-emerald-200 hover:bg-emerald-100 text-emerald-900 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3819,6 +3950,55 @@ export function BillingView({
           setInfoMsg(message);
         }}
       />
+
+      {/* Sticky Mobile Express Checkout Bar */}
+      {effectiveSalesTab === 'pos' && canCreateSales && cart.length > 0 && (
+        <div
+          role="region"
+          aria-label={lang === 'te' ? 'త్వరిత బిల్లింగ్' : 'Express checkout'}
+          className="xl:hidden fixed bottom-[64px] inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-slate-500 leading-none">
+              {totalCartUnits} {totalCartUnits === 1 ? 'item' : 'items'}
+              {paymentMode === 'Split' || paymentMode === 'Credit' ? ` · ${paymentMode}` : ''}
+            </p>
+            <p className="font-mono-num tabular-nums text-base font-bold text-slate-900 leading-tight mt-0.5 truncate">
+              {formatCurrency(calc.grandTotal)}
+            </p>
+          </div>
+          {paymentMode === 'Split' || paymentMode === 'Credit' ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => handleCompleteSale()}
+              className="h-10 px-4 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>{saving ? '...' : `${lang === 'te' ? 'బిల్' : 'Bill'} ${paymentMode}`}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleCompleteSale('Cash')}
+                className="h-10 px-3.5 inline-flex items-center justify-center text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-45 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {lang === 'te' ? 'నగదు' : 'Cash'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleCompleteSale('UPI')}
+                className="h-10 px-3.5 inline-flex items-center justify-center text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-45 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {saving ? '...' : lang === 'te' ? 'UPI బిల్' : 'UPI Bill'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

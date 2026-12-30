@@ -297,83 +297,94 @@ export function CustomersView({ onInspectInvoice, embedded = false }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Top Bar: View Switcher + Primary Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+      {/* Top Bar: Title + Unified Stacked Top-Right Card (matching Stock Inventory) */}
+      <div className="flex items-start sm:items-center justify-between gap-3">
+        <div className="min-w-0 pt-0.5 sm:pt-0">
           {!embedded && (
-            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">
               {t(lang, 'customersTitle')}
             </h1>
           )}
-
-          {/* Clean Segmented Switcher: Directory | Google Contacts */}
-          <div
-            role="tablist"
-            aria-label={lang === 'te' ? 'కస్టమర్ విభాగాలు' : 'Customer sections'}
-            className="inline-flex items-center p-1.5 bg-gradient-to-r from-cyan-50 via-teal-50/70 to-sky-50 border border-cyan-200 rounded-xl shadow-xs gap-1.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeSection === 'directory'}
-              onClick={() => setActiveSection('directory')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] sm:text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeSection === 'directory'
-                  ? 'bg-cyan-600 text-white shadow-xs'
-                  : 'text-cyan-950/80 hover:text-cyan-950 hover:bg-white/85'
-              }`}
-            >
-              <Users
-                className={`w-4 h-4 shrink-0 ${
-                  activeSection === 'directory' ? 'text-white' : 'text-cyan-600'
-                }`}
-              />
-              <span>{lang === 'te' ? 'కస్టమర్లు' : 'Directory'}</span>
-              <span
-                className={`font-mono-num tabular-nums text-xs ${
-                  activeSection === 'directory' ? 'text-cyan-100' : 'text-slate-600'
-                }`}
-              >
-                ({customerCounts.active})
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeSection === 'google_contacts'}
-              onClick={() => setActiveSection('google_contacts')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] sm:text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeSection === 'google_contacts'
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'text-sky-900/80 hover:text-sky-900 hover:bg-white/85'
-              }`}
-            >
-              <Contact
-                className={`w-4 h-4 shrink-0 ${
-                  activeSection === 'google_contacts' ? 'text-white' : 'text-sky-700'
-                }`}
-              />
-              <span>{t(lang, 'navGoogleContacts')}</span>
-            </button>
-          </div>
+          <span className="text-xs text-slate-500 font-mono-num tabular-nums">
+            {customerCounts.active} {lang === 'te' ? 'కస్టమర్లు' : 'active'}
+            {customerCounts.dues > 0 && (
+              <>
+                {' · '}
+                <strong className="text-rose-700">
+                  {customerCounts.dues} {lang === 'te' ? 'బాకీ' : 'dues'}
+                </strong>
+              </>
+            )}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Unified Top-Right Control Card (stacked on mobile, horizontal on desktop) */}
+        <div
+          role="tablist"
+          aria-label={lang === 'te' ? 'కస్టమర్ విభాగాలు' : 'Customer sections'}
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl shrink-0"
+        >
           <button
             type="button"
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            role="tab"
+            aria-selected={activeSection === 'directory'}
+            onClick={() => setActiveSection('directory')}
+            className={`h-9 sm:h-8 min-w-[132px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeSection === 'directory'
+                ? 'bg-cyan-600 text-white shadow-xs'
+                : 'bg-white text-slate-800 hover:bg-cyan-50/70'
+            }`}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>{t(lang, 'exportExcel')}</span>
+            <Users
+              className={`w-3.5 h-3.5 shrink-0 ${
+                activeSection === 'directory' ? 'text-white' : 'text-cyan-700'
+              }`}
+            />
+            <span>{lang === 'te' ? 'కస్టమర్లు' : 'Directory'}</span>
+            <span
+              className={`font-mono-num tabular-nums text-[11px] ${
+                activeSection === 'directory' ? 'text-white/90' : 'text-slate-500 font-bold'
+              }`}
+            >
+              ({customerCounts.active})
+            </span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'google_contacts'}
+            onClick={() => setActiveSection('google_contacts')}
+            className={`h-9 sm:h-8 min-w-[132px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeSection === 'google_contacts'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'bg-white text-slate-800 hover:bg-sky-50/70'
+            }`}
+          >
+            <Contact
+              className={`w-3.5 h-3.5 shrink-0 ${
+                activeSection === 'google_contacts' ? 'text-white' : 'text-sky-700'
+              }`}
+            />
+            <span>{t(lang, 'navGoogleContacts')}</span>
+          </button>
+
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="h-9 sm:h-8 min-w-[132px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors bg-teal-700 hover:bg-teal-800 text-white shadow-xs"
           >
             <UserPlus className="w-3.5 h-3.5 shrink-0" />
             <span>{t(lang, 'addCustomer')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="h-9 sm:h-8 min-w-[132px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors bg-white text-slate-800 hover:bg-slate-50"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <span>{t(lang, 'exportExcel')}</span>
           </button>
         </div>
       </div>

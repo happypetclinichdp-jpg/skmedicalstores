@@ -1552,21 +1552,21 @@ export function BackupView() {
       <div
         role="tablist"
         aria-label="Backup destination"
-        className="grid grid-cols-2 gap-1.5 p-1.5 bg-gradient-to-r from-sky-50 via-slate-50 to-emerald-50 border border-sky-200 rounded-xl shadow-xs"
+        className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl"
       >
         {/* Cloud Backup Tab — Scrollable Cloud Selector */}
         <div className="relative w-full min-w-0">
           <div
             aria-hidden="true"
-            className={`w-full min-w-0 h-11 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-[13px] sm:text-sm font-semibold transition-all pointer-events-none ${
+            className={`w-full min-w-0 h-11 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all pointer-events-none ${
               channel === 'cloud'
-                ? 'bg-sky-600 text-white shadow-xs'
-                : 'bg-white/65 text-slate-800'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600'
             }`}
           >
             <Cloud
               className={`w-4 h-4 shrink-0 ${
-                channel === 'cloud' ? 'text-white' : 'text-sky-700'
+                channel === 'cloud' ? 'text-slate-900' : 'text-slate-500'
               }`}
             />
             <span className="truncate">
@@ -1578,7 +1578,7 @@ export function BackupView() {
             </span>
             <ChevronDown
               className={`w-4 h-4 shrink-0 ${
-                channel === 'cloud' ? 'text-white/90' : 'text-sky-700'
+                channel === 'cloud' ? 'text-slate-600' : 'text-slate-400'
               }`}
             />
           </div>
@@ -1629,15 +1629,15 @@ export function BackupView() {
             setChannel('phone');
             setBanner(null);
           }}
-          className={`w-full min-w-0 h-11 inline-flex items-center justify-center gap-2 px-3 rounded-lg text-[13px] sm:text-sm font-semibold transition-all cursor-pointer ${
+          className={`w-full min-w-0 h-11 inline-flex items-center justify-center gap-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
             channel === 'phone'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'bg-white/65 text-slate-800 hover:text-emerald-950 hover:bg-white'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Smartphone
             className={`w-4 h-4 shrink-0 ${
-              channel === 'phone' ? 'text-white' : 'text-emerald-600'
+              channel === 'phone' ? 'text-slate-900' : 'text-slate-500'
             }`}
           />
           <span className="truncate">
@@ -1668,7 +1668,7 @@ export function BackupView() {
       {/* SIMPLIFIED CLOUD BACKUP CARD                                      */}
       {/* ================================================================= */}
       {channel === 'cloud' && (
-        <div className="border border-blue-200/90 bg-gradient-to-b from-blue-50/45 via-white to-white rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="border border-slate-200 bg-white rounded-2xl p-4 sm:p-5 space-y-4">
           {/* Compact Header */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0">
@@ -1766,14 +1766,14 @@ export function BackupView() {
             </div>
           )}
 
-          {/* Simple 2-Button Primary Actions */}
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* Simple 2-Button Primary Actions (large phone-friendly tap targets) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               disabled={isCloudBusy || (!needsOneDriveConnect && !anySectionSelected)}
               onClick={() => handleUnifiedCloudBackup()}
-              className={`w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 rounded-xl shadow-xs transition-all cursor-pointer ${
-                needsOneDriveConnect ? 'col-span-2' : ''
+              className={`w-full h-12 inline-flex items-center justify-center gap-2 px-5 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-xl transition-colors cursor-pointer ${
+                needsOneDriveConnect ? 'sm:col-span-2' : ''
               }`}
             >
               {driveConnecting || driveUploading || oneDriveConnecting || oneDriveUploading ? (
@@ -1797,7 +1797,7 @@ export function BackupView() {
                 type="button"
                 disabled={driveConnecting || driveLoadingFiles || Boolean(driveRestoringId)}
                 onClick={() => void handleStartDriveRecovery()}
-                className="w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-200 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                className="w-full h-12 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
               >
                 {driveRestoringId || driveLoadingFiles ? (
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -1813,7 +1813,7 @@ export function BackupView() {
                 type="button"
                 disabled={oneDriveLoadingFiles || Boolean(oneDriveRestoringId)}
                 onClick={() => void handleStartOneDriveRecovery()}
-                className="w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-200 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                className="w-full h-12 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
               >
                 {oneDriveRestoringId ? (
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -1825,7 +1825,7 @@ export function BackupView() {
                 </span>
               </button>
             ) : !needsOneDriveConnect ? (
-              <label className="w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-xl transition-colors cursor-pointer">
+              <label className="w-full h-12 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors cursor-pointer">
                 {providerRestoring && pendingProviderRestore?.provider === cloudProvider ? (
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                 ) : (
@@ -2175,7 +2175,7 @@ export function BackupView() {
       {/* SIMPLIFIED PHONE BACKUP CARD                                      */}
       {/* ================================================================= */}
       {channel === 'phone' && (
-        <div className="border border-emerald-200/90 bg-gradient-to-b from-emerald-50/45 via-white to-white rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="border border-slate-200 bg-white rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="min-w-0">
             <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
               {lang === 'te' ? 'ఫోన్ బ్యాకప్' : 'Phone Storage'}
@@ -2185,18 +2185,18 @@ export function BackupView() {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               disabled={busy || providerRestoring || !anySectionSelected}
               onClick={() => void handleDownloadToPhone()}
-              className="w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 rounded-xl shadow-xs transition-all cursor-pointer"
+              className="w-full h-12 inline-flex items-center justify-center gap-2 px-5 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span className="truncate">Backup Now</span>
             </button>
 
-            <label className="w-full h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-xl transition-colors cursor-pointer">
+            <label className="w-full h-12 inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors cursor-pointer">
               {providerRestoring && pendingProviderRestore?.provider === 'phone' ? (
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               ) : (
